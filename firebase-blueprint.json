@@ -1,0 +1,315 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated learner or administrator account profile and session counters.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["online", "offline"]
+        },
+        "loginCount": {
+          "type": "integer"
+        },
+        "logoutCount": {
+          "type": "integer"
+        },
+        "inspectionCount": {
+          "type": "integer"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLogoutAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "role",
+        "status",
+        "loginCount",
+        "logoutCount",
+        "inspectionCount",
+        "lastLoginAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Explicit administrator privilege grant keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "AuthEvent": {
+      "title": "AuthEvent",
+      "description": "Immutable login and logout audit log event.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["login", "logout"]
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "userAgent": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "userEmail",
+        "displayName",
+        "eventType",
+        "provider",
+        "userAgent",
+        "createdAt"
+      ]
+    },
+    "InspectionLog": {
+      "title": "InspectionLog",
+      "description": "Immutable DSA inspection and activity audit record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "moduleId": {
+          "type": "string",
+          "enum": [
+            "dashboard",
+            "student-dashboard",
+            "arrays",
+            "stack",
+            "queue",
+            "linked-list",
+            "trees",
+            "graphs",
+            "heap",
+            "hashing",
+            "trie",
+            "sorting",
+            "searching",
+            "recursion",
+            "dp",
+            "greedy",
+            "playground",
+            "placement",
+            "settings"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "userEmail",
+        "displayName",
+        "moduleId",
+        "action",
+        "details",
+        "createdAt"
+      ]
+    },
+    "StudentProgress": {
+      "title": "StudentProgress",
+      "description": "Persistent per-user DSA learning analytics, streak, solved challenges, and MCQ performance.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "problemsSolved": { "type": "integer" },
+        "easySolved": { "type": "integer" },
+        "mediumSolved": { "type": "integer" },
+        "hardSolved": { "type": "integer" },
+        "solvedChallengeIds": { "type": "array" },
+        "dailyCompletedDates": { "type": "array" },
+        "streakDays": { "type": "integer" },
+        "lastActiveDate": { "type": "string", "maxLength": 20 },
+        "learningMinutes": { "type": "integer" },
+        "mcqsAttempted": { "type": "integer" },
+        "mcqsCorrect": { "type": "integer" },
+        "mockTestsTaken": { "type": "integer" },
+        "bestMockScore": { "type": "integer" },
+        "visitedModules": { "type": "array" },
+        "stepsExecuted": { "type": "integer" },
+        "topicStatsJson": { "type": "string", "maxLength": 4000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "problemsSolved",
+        "easySolved",
+        "mediumSolved",
+        "hardSolved",
+        "streakDays",
+        "lastActiveDate",
+        "learningMinutes",
+        "mcqsAttempted",
+        "mcqsCorrect",
+        "mockTestsTaken",
+        "bestMockScore",
+        "stepsExecuted",
+        "updatedAt"
+      ]
+    },
+    "StudyActivity": {
+      "title": "StudyActivity",
+      "description": "Append-only student activity feed entry under a user's progress document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["visualizer", "mcq", "challenge", "mock-test", "playground"]
+        },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "scoreLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "type", "topic", "title", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Per-user session counters, role, and profile info (owner & admin readable)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Explicit admin grants managed by existing admins."
+    },
+    "/authEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AuthEvent" },
+      "description": "Append-only login and logout audit events."
+    },
+    "/inspectionLogs/{logId}": {
+      "schema": { "$ref": "#/entities/InspectionLog" },
+      "description": "Append-only DSA operation and AI inspection logs."
+    },
+    "/userProgress/{userId}": {
+      "schema": { "$ref": "#/entities/StudentProgress" },
+      "description": "Per-user persistent learning progress, streaks, and topic mastery."
+    },
+    "/userProgress/{userId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/StudyActivity" },
+      "description": "Per-user recent learning activity timeline."
+    }
+  }
+}

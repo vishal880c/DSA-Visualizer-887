@@ -1,0 +1,292 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connectivity probe
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'sah474142@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'email', 'role', 'status',
+        'loginCount', 'logoutCount', 'inspectionCount',
+        'lastLoginAt', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'email', 'photoURL', 'role', 'status',
+        'loginCount', 'logoutCount', 'inspectionCount',
+        'lastLoginAt', 'lastLogoutAt', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+      data.role in ['user', 'admin'] &&
+      data.status in ['online', 'offline'] &&
+      data.loginCount is int && data.loginCount >= 0 &&
+      data.logoutCount is int && data.logoutCount >= 0 &&
+      data.inspectionCount is int && data.inspectionCount >= 0 &&
+      data.lastLoginAt is timestamp &&
+      (!('lastLogoutAt' in data) || data.lastLogoutAt == null || data.lastLogoutAt is timestamp) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+      data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+      data.uid is string && data.uid == adminUid && data.uid.size() <= 128 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+      data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidAuthEvent(data) {
+      return data.keys().hasAll([
+        'uid', 'userEmail', 'displayName', 'eventType', 'provider', 'userAgent', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'userEmail', 'displayName', 'eventType', 'provider', 'userAgent', 'createdAt'
+      ]) &&
+      data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+      data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      data.eventType in ['login', 'logout'] &&
+      data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
+      data.userAgent is string && data.userAgent.size() <= 240 &&
+      data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidInspectionLog(data) {
+      return data.keys().hasAll([
+        'uid', 'userEmail', 'displayName', 'moduleId', 'action', 'details', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'userEmail', 'displayName', 'moduleId', 'action', 'details', 'createdAt'
+      ]) &&
+      data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+      data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      data.moduleId in [
+        'dashboard', 'student-dashboard', 'arrays', 'stack', 'queue', 'linked-list',
+        'trees', 'graphs', 'heap', 'hashing', 'trie', 'sorting', 'searching',
+        'recursion', 'dp', 'greedy', 'playground', 'placement', 'settings'
+      ] &&
+      data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+      data.details is string && data.details.size() >= 1 && data.details.size() <= 300 &&
+      data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
+    }
+
+    function isValidStudentProgress(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'problemsSolved', 'easySolved', 'mediumSolved', 'hardSolved',
+        'solvedChallengeIds', 'dailyCompletedDates', 'streakDays', 'lastActiveDate',
+        'learningMinutes', 'mcqsAttempted', 'mcqsCorrect', 'mockTestsTaken',
+        'bestMockScore', 'visitedModules', 'stepsExecuted', 'topicStatsJson', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'problemsSolved', 'easySolved', 'mediumSolved', 'hardSolved',
+        'solvedChallengeIds', 'dailyCompletedDates', 'streakDays', 'lastActiveDate',
+        'learningMinutes', 'mcqsAttempted', 'mcqsCorrect', 'mockTestsTaken',
+        'bestMockScore', 'visitedModules', 'stepsExecuted', 'topicStatsJson', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+      data.problemsSolved is int && data.problemsSolved >= 0 && data.problemsSolved <= 5000 &&
+      data.easySolved is int && data.easySolved >= 0 && data.easySolved <= 5000 &&
+      data.mediumSolved is int && data.mediumSolved >= 0 && data.mediumSolved <= 5000 &&
+      data.hardSolved is int && data.hardSolved >= 0 && data.hardSolved <= 5000 &&
+      isValidStringList(data.solvedChallengeIds, 150) &&
+      isValidStringList(data.dailyCompletedDates, 120) &&
+      data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650 &&
+      data.lastActiveDate is string && data.lastActiveDate.size() <= 20 &&
+      data.learningMinutes is int && data.learningMinutes >= 0 && data.learningMinutes <= 1000000 &&
+      data.mcqsAttempted is int && data.mcqsAttempted >= 0 && data.mcqsAttempted <= 100000 &&
+      data.mcqsCorrect is int && data.mcqsCorrect >= 0 && data.mcqsCorrect <= 100000 &&
+      data.mockTestsTaken is int && data.mockTestsTaken >= 0 && data.mockTestsTaken <= 5000 &&
+      data.bestMockScore is int && data.bestMockScore >= 0 && data.bestMockScore <= 100 &&
+      isValidStringList(data.visitedModules, 30) &&
+      data.stepsExecuted is int && data.stepsExecuted >= 0 && data.stepsExecuted <= 10000000 &&
+      data.topicStatsJson is string && data.topicStatsJson.size() <= 4000 &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidStudyActivity(data) {
+      return data.keys().hasAll(['uid', 'type', 'topic', 'title', 'createdAt']) &&
+      data.keys().hasOnly(['uid', 'type', 'topic', 'title', 'scoreLabel', 'createdAt']) &&
+      data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+      data.type in ['visualizer', 'mcq', 'challenge', 'mock-test', 'playground'] &&
+      data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 60 &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+      (!('scoreLabel' in data) || (data.scoreLabel is string && data.scoreLabel.size() <= 40)) &&
+      data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // ---- Collection Rules ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastLoginAt == request.time &&
+        incoming().loginCount == 1 &&
+        incoming().logoutCount == 0 &&
+        incoming().inspectionCount == 0 &&
+        incoming().status == 'online' &&
+        (
+          incoming().role == 'user' ||
+          (incoming().role == 'admin' && isAdmin())
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'displayName', 'email', 'photoURL', 'status', 'loginCount', 'lastLoginAt', 'updatedAt'
+                ]) &&
+                incoming().loginCount == existing().loginCount + 1 &&
+                incoming().status == 'online' &&
+                incoming().lastLoginAt == request.time
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'logoutCount', 'lastLogoutAt', 'updatedAt'
+                ]) &&
+                incoming().logoutCount == existing().logoutCount + 1 &&
+                incoming().status == 'offline' &&
+                incoming().lastLogoutAt == request.time
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'inspectionCount', 'updatedAt'
+                ]) &&
+                incoming().inspectionCount == existing().inspectionCount + 1
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminGrant(incoming(), adminUid);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    match /authEvents/{eventId} {
+      allow get: if isValidId(eventId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(eventId) && isValidAuthEvent(incoming());
+      allow update, delete: if false;
+    }
+
+    match /inspectionLogs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(logId) && isValidInspectionLog(incoming());
+      allow update, delete: if false;
+    }
+
+    match /userProgress/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidStudentProgress(incoming(), userId);
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidStudentProgress(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'problemsSolved', 'easySolved', 'mediumSolved', 'hardSolved',
+          'solvedChallengeIds', 'dailyCompletedDates', 'streakDays', 'lastActiveDate',
+          'learningMinutes', 'mcqsAttempted', 'mcqsCorrect', 'mockTestsTaken',
+          'bestMockScore', 'visitedModules', 'stepsExecuted', 'topicStatsJson', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /activities/{activityId} {
+        allow get: if isValidId(userId) && isValidId(activityId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(activityId) &&
+          isOwner(userId) &&
+          isValidStudyActivity(incoming()) &&
+          (
+            exists(/databases/$(database)/documents/userProgress/$(userId)) ||
+            existsAfter(/databases/$(database)/documents/userProgress/$(userId))
+          );
+        allow update, delete: if false;
+      }
+    }
+  }
+}

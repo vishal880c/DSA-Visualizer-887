@@ -1,0 +1,8 @@
+{
+  "name": "Neon DSA Visualizer",
+  "description": "Interactive 3D Data Structures and Algorithms learning platform with synchronized Java/Python code execution and Gemini AI tutoring.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
