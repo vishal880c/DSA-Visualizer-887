@@ -20,6 +20,69 @@ function cloneNodes(nodes: Record<string, TreeNodeRecord>): Record<string, TreeN
   return out;
 }
 
+function refreshHeightsAndBF(nodes: Record<string, TreeNodeRecord>, nodeId: string | null): number {
+  if (!nodeId || !nodes[nodeId]) return 0;
+  const node = nodes[nodeId];
+  const lh = refreshHeightsAndBF(nodes, node.leftId);
+  const rh = refreshHeightsAndBF(nodes, node.rightId);
+  node.height = 1 + Math.max(lh, rh);
+  node.balanceFactor = lh - rh;
+  return node.height;
+}
+
+function getHeight(nodes: Record<string, TreeNodeRecord>, id: string | null): number {
+  if (!id || !nodes[id]) return 0;
+  return nodes[id].height ?? refreshHeightsAndBF(nodes, id);
+}
+
+function rotateRight(nodes: Record<string, TreeNodeRecord>, yId: string): string {
+  const y = nodes[yId];
+  const xId = y.leftId!;
+  const x = nodes[xId];
+  const t2 = x.rightId;
+  x.rightId = yId;
+  y.leftId = t2;
+  refreshHeightsAndBF(nodes, xId);
+  return xId;
+}
+
+function rotateLeft(nodes: Record<string, TreeNodeRecord>, xId: string): string {
+  const x = nodes[xId];
+  const yId = x.rightId!;
+  const y = nodes[yId];
+  const t2 = y.leftId;
+  y.leftId = xId;
+  x.rightId = t2;
+  refreshHeightsAndBF(nodes, yId);
+  return yId;
+}
+
+function insertAVLDirect(nodes: Record<string, TreeNodeRecord>, rootId: string | null, value: number): string {
+  if (!rootId) {
+    const id = nextTreeId();
+    nodes[id] = { id, value, leftId: null, rightId: null, height: 1, balanceFactor: 0 };
+    return id;
+  }
+  const node = nodes[rootId];
+  if (value < node.value) node.leftId = insertAVLDirect(nodes, node.leftId, value);
+  else if (value > node.value) node.rightId = insertAVLDirect(nodes, node.rightId, value);
+  else return rootId;
+
+  refreshHeightsAndBF(nodes, rootId);
+  const bf = node.balanceFactor ?? 0;
+  if (bf > 1 && node.leftId && value < nodes[node.leftId].value) return rotateRight(nodes, rootId);
+  if (bf < -1 && node.rightId && value > nodes[node.rightId].value) return rotateLeft(nodes, rootId);
+  if (bf > 1 && node.leftId && value > nodes[node.leftId].value) {
+    node.leftId = rotateLeft(nodes, node.leftId);
+    return rotateRight(nodes, rootId);
+  }
+  if (bf < -1 && node.rightId && value < nodes[node.rightId].value) {
+    node.rightId = rotateRight(nodes, node.rightId);
+    return rotateLeft(nodes, rootId);
+  }
+  return rootId;
+}
+
 export function createInitialTree(values: number[], mode: TreeMode): {
   nodes: Record<string, TreeNodeRecord>;
   rootId: string | null;
@@ -28,13 +91,15 @@ export function createInitialTree(values: number[], mode: TreeMode): {
   let rootId: string | null = null;
 
   for (const val of values) {
-    if (mode === 'bst') {
-      const insertResult = insertBSTDirect(nodes, rootId, val);
-      rootId = insertResult;
+    if (mode === 'avl') {
+      rootId = insertAVLDirect(nodes, rootId, val);
+    } else if (mode === 'bst') {
+      rootId = insertBSTDirect(nodes, rootId, val);
     } else {
       rootId = insertBinaryTreeLevelOrderDirect(nodes, rootId, val);
     }
   }
+  refreshHeightsAndBF(nodes, rootId);
 
   return { nodes, rootId };
 }
@@ -158,8 +223,9 @@ export function layoutTreeNodes(
 
 function summarizeTree(nodes: Record<string, TreeNodeRecord>, rootId: string | null, mode: TreeMode): string {
   const count = Object.keys(nodes).length;
-  if (!rootId || count === 0) return `Empty ${mode === 'bst' ? 'Binary Search Tree' : 'Binary Tree'}`;
-  return `${mode === 'bst' ? 'BST' : 'Binary Tree'} with ${count} nodes (root=${nodes[rootId].value})`;
+  const label = mode === 'avl' ? 'AVL Tree' : mode === 'bst' ? 'BST' : 'Binary Tree';
+  if (!rootId || count === 0) return `Empty ${label}`;
+  return `${label} with ${count} nodes (root=${nodes[rootId].value})`;
 }
 
 export function buildTreeInsertSteps(
@@ -197,8 +263,9 @@ export function buildTreeInsertSteps(
     return steps;
   }
 
-  if (mode === 'bst') {
+  if (mode === 'bst' || mode === 'avl') {
     let currId: string | null = initialRootId;
+    const path: { id: string; dir: 'left' | 'right' }[] = [];
     const visited: string[] = [];
 
     while (currId) {
@@ -208,7 +275,7 @@ export function buildTreeInsertSteps(
       if (value === curr.value) {
         steps.push({
           id: stepId++,
-          description: `Value ${value} already exists at node(${curr.value}). Duplicates skipped in BST.`,
+          description: `Value ${value} already exists at node(${curr.value}). Duplicates skipped.`,
           state: {
             mode,
             nodes: cloneNodes(nodes),
@@ -252,9 +319,13 @@ export function buildTreeInsertSteps(
       const nextChild: string | null = goLeft ? curr.leftId : curr.rightId;
       if (!nextChild) {
         const newId = nextTreeId();
-        nodes[newId] = { id: newId, value, leftId: null, rightId: null };
+        nodes[newId] = { id: newId, value, leftId: null, rightId: null, height: 1, balanceFactor: 0 };
         if (goLeft) curr.leftId = newId;
         else curr.rightId = newId;
+        path.push({ id: currId, dir: goLeft ? 'left' : 'right' });
+
+        let currentRootId: string = initialRootId;
+        refreshHeightsAndBF(nodes, currentRootId);
 
         steps.push({
           id: stepId++,
@@ -262,7 +333,7 @@ export function buildTreeInsertSteps(
           state: {
             mode,
             nodes: cloneNodes(nodes),
-            rootId: initialRootId,
+            rootId: currentRootId,
             activeNodeId: newId,
             visitedIds: [...visited, newId],
             foundNodeId: null,
@@ -272,11 +343,212 @@ export function buildTreeInsertSteps(
           },
           activeLineJava: 2,
           activeLinePython: 2,
-          stateSummary: summarizeTree(nodes, initialRootId, mode),
+          stateSummary: summarizeTree(nodes, currentRootId, mode),
           tone: 'insert',
         });
+
+        if (mode === 'avl') {
+          for (let pIdx = path.length - 1; pIdx >= 0; pIdx--) {
+            const ancestorId = path[pIdx].id;
+            refreshHeightsAndBF(nodes, currentRootId);
+            const ancestor = nodes[ancestorId];
+            const bf = ancestor.balanceFactor ?? 0;
+
+            if (Math.abs(bf) > 1) {
+              const parentRef = pIdx > 0 ? path[pIdx - 1] : null;
+              const attachNewSubtree = (newSubRoot: string) => {
+                if (!parentRef) currentRootId = newSubRoot;
+                else if (parentRef.dir === 'left') nodes[parentRef.id].leftId = newSubRoot;
+                else nodes[parentRef.id].rightId = newSubRoot;
+                refreshHeightsAndBF(nodes, currentRootId);
+              };
+
+              if (bf > 1 && ancestor.leftId && value < nodes[ancestor.leftId].value) {
+                steps.push({
+                  id: stepId++,
+                  description: `Imbalance at ${ancestor.value} (BF = +${bf}): Left-Left (LL) case — perform Right Rotation.`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: ancestorId,
+                    visitedIds: [ancestorId, ancestor.leftId],
+                    foundNodeId: null,
+                    insertedNodeId: newId,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `LL Right Rotate @ ${ancestor.value}`,
+                  },
+                  activeLineJava: 7,
+                  activeLinePython: 7,
+                  stateSummary: `LL Imbalance at ${ancestor.value}`,
+                  tone: 'swap',
+                  variables: { unbalancedNode: ancestor.value, bf, rotation: 'LL -> Right' },
+                });
+                const subRoot = rotateRight(nodes, ancestorId);
+                attachNewSubtree(subRoot);
+                steps.push({
+                  id: stepId++,
+                  description: `Completed Right Rotation: ${nodes[subRoot].value} is now subtree root (balanced).`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: subRoot,
+                    visitedIds: [subRoot],
+                    foundNodeId: subRoot,
+                    insertedNodeId: null,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `Balanced (${nodes[subRoot].value})`,
+                  },
+                  activeLineJava: 7,
+                  activeLinePython: 7,
+                  stateSummary: summarizeTree(nodes, currentRootId, mode),
+                  tone: 'found',
+                });
+              } else if (bf < -1 && ancestor.rightId && value > nodes[ancestor.rightId].value) {
+                steps.push({
+                  id: stepId++,
+                  description: `Imbalance at ${ancestor.value} (BF = ${bf}): Right-Right (RR) case — perform Left Rotation.`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: ancestorId,
+                    visitedIds: [ancestorId, ancestor.rightId],
+                    foundNodeId: null,
+                    insertedNodeId: newId,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `RR Left Rotate @ ${ancestor.value}`,
+                  },
+                  activeLineJava: 8,
+                  activeLinePython: 8,
+                  stateSummary: `RR Imbalance at ${ancestor.value}`,
+                  tone: 'swap',
+                  variables: { unbalancedNode: ancestor.value, bf, rotation: 'RR -> Left' },
+                });
+                const subRoot = rotateLeft(nodes, ancestorId);
+                attachNewSubtree(subRoot);
+                steps.push({
+                  id: stepId++,
+                  description: `Completed Left Rotation: ${nodes[subRoot].value} is now subtree root (balanced).`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: subRoot,
+                    visitedIds: [subRoot],
+                    foundNodeId: subRoot,
+                    insertedNodeId: null,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `Balanced (${nodes[subRoot].value})`,
+                  },
+                  activeLineJava: 8,
+                  activeLinePython: 8,
+                  stateSummary: summarizeTree(nodes, currentRootId, mode),
+                  tone: 'found',
+                });
+              } else if (bf > 1 && ancestor.leftId) {
+                steps.push({
+                  id: stepId++,
+                  description: `Imbalance at ${ancestor.value} (BF = +${bf}): Left-Right (LR) case — Left Rotate child, then Right Rotate ${ancestor.value}.`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: ancestorId,
+                    visitedIds: [ancestorId, ancestor.leftId],
+                    foundNodeId: null,
+                    insertedNodeId: newId,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `LR Double Rotation @ ${ancestor.value}`,
+                  },
+                  activeLineJava: 9,
+                  activeLinePython: 9,
+                  stateSummary: `LR Imbalance at ${ancestor.value}`,
+                  tone: 'swap',
+                  variables: { unbalancedNode: ancestor.value, bf, rotation: 'LR Double' },
+                });
+                ancestor.leftId = rotateLeft(nodes, ancestor.leftId);
+                const subRoot = rotateRight(nodes, ancestorId);
+                attachNewSubtree(subRoot);
+                steps.push({
+                  id: stepId++,
+                  description: `Completed LR Double Rotation: ${nodes[subRoot].value} is now balanced subtree root.`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: subRoot,
+                    visitedIds: [subRoot],
+                    foundNodeId: subRoot,
+                    insertedNodeId: null,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `Balanced (${nodes[subRoot].value})`,
+                  },
+                  activeLineJava: 9,
+                  activeLinePython: 9,
+                  stateSummary: summarizeTree(nodes, currentRootId, mode),
+                  tone: 'found',
+                });
+              } else if (bf < -1 && ancestor.rightId) {
+                steps.push({
+                  id: stepId++,
+                  description: `Imbalance at ${ancestor.value} (BF = ${bf}): Right-Left (RL) case — Right Rotate child, then Left Rotate ${ancestor.value}.`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: ancestorId,
+                    visitedIds: [ancestorId, ancestor.rightId],
+                    foundNodeId: null,
+                    insertedNodeId: newId,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `RL Double Rotation @ ${ancestor.value}`,
+                  },
+                  activeLineJava: 10,
+                  activeLinePython: 10,
+                  stateSummary: `RL Imbalance at ${ancestor.value}`,
+                  tone: 'swap',
+                  variables: { unbalancedNode: ancestor.value, bf, rotation: 'RL Double' },
+                });
+                ancestor.rightId = rotateRight(nodes, ancestor.rightId);
+                const subRoot = rotateLeft(nodes, ancestorId);
+                attachNewSubtree(subRoot);
+                steps.push({
+                  id: stepId++,
+                  description: `Completed RL Double Rotation: ${nodes[subRoot].value} is now balanced subtree root.`,
+                  state: {
+                    mode,
+                    nodes: cloneNodes(nodes),
+                    rootId: currentRootId,
+                    activeNodeId: subRoot,
+                    visitedIds: [subRoot],
+                    foundNodeId: subRoot,
+                    insertedNodeId: null,
+                    deletingNodeId: null,
+                    traversalOrder: [],
+                    rotationLabel: `Balanced (${nodes[subRoot].value})`,
+                  },
+                  activeLineJava: 10,
+                  activeLinePython: 10,
+                  stateSummary: summarizeTree(nodes, currentRootId, mode),
+                  tone: 'found',
+                });
+              }
+              break;
+            }
+          }
+        }
         return steps;
       }
+      path.push({ id: currId, dir: goLeft ? 'left' : 'right' });
       currId = nextChild;
     }
   } else {
@@ -403,7 +675,7 @@ export function buildTreeSearchSteps(
 
   const visited: string[] = [];
 
-  if (mode === 'bst') {
+  if (mode === 'bst' || mode === 'avl') {
     let currId: string | null = rootId;
     while (currId && nodes[currId]) {
       const curr: TreeNodeRecord = nodes[currId];
@@ -837,6 +1109,51 @@ export function buildTreeDeleteSteps(
       stateSummary: summarizeTree(nodes, initialRootId, mode),
       tone: 'found',
     });
+  }
+
+  if (mode === 'avl' && newRootId) {
+    const rebalance = (nodeId: string | null): string | null => {
+      if (!nodeId || !nodes[nodeId]) return nodeId;
+      nodes[nodeId].leftId = rebalance(nodes[nodeId].leftId);
+      nodes[nodeId].rightId = rebalance(nodes[nodeId].rightId);
+      refreshHeightsAndBF(nodes, nodeId);
+      const bf = nodes[nodeId].balanceFactor ?? 0;
+      if (bf > 1 && nodes[nodeId].leftId) {
+        const lbf = (getHeight(nodes, nodes[nodes[nodeId].leftId!].leftId) - getHeight(nodes, nodes[nodes[nodeId].leftId!].rightId));
+        if (lbf < 0) nodes[nodeId].leftId = rotateLeft(nodes, nodes[nodeId].leftId!);
+        return rotateRight(nodes, nodeId);
+      }
+      if (bf < -1 && nodes[nodeId].rightId) {
+        const rbf = (getHeight(nodes, nodes[nodes[nodeId].rightId!].leftId) - getHeight(nodes, nodes[nodes[nodeId].rightId!].rightId));
+        if (rbf > 0) nodes[nodeId].rightId = rotateRight(nodes, nodes[nodeId].rightId!);
+        return rotateLeft(nodes, nodeId);
+      }
+      return nodeId;
+    };
+    const balancedRoot = rebalance(newRootId);
+    if (balancedRoot !== newRootId) {
+      newRootId = balancedRoot;
+      steps.push({
+        id: stepId++,
+        description: `AVL Rebalanced tree after deletion to preserve |BF| <= 1.`,
+        state: {
+          mode,
+          nodes: cloneNodes(nodes),
+          rootId: newRootId,
+          activeNodeId: newRootId,
+          visitedIds: [],
+          foundNodeId: newRootId,
+          insertedNodeId: null,
+          deletingNodeId: null,
+          traversalOrder: [],
+          rotationLabel: 'AVL Rebalanced',
+        },
+        activeLineJava: 11,
+        activeLinePython: 11,
+        stateSummary: summarizeTree(nodes, newRootId, mode),
+        tone: 'swap',
+      });
+    }
   }
 
   return steps;

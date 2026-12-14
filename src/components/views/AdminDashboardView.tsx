@@ -26,9 +26,13 @@ import {
   Download,
   Lock,
   ShieldAlert,
+  BarChart3,
+  FilePlus2,
+  Trash2,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../../firebase';
+import { createSafeId, db, handleFirestoreError, OperationType, sanitizeString } from '../../firebase';
 import { useAuth, type UserProfile } from '../../contexts/AuthContext';
+import { useToast } from '../common/ToastContext';
 
 interface AuthEventDoc {
   id: string;
@@ -49,6 +53,18 @@ interface InspectionLogDoc {
   moduleId: string;
   action: string;
   details: string;
+  createdAt?: Timestamp | null;
+}
+
+interface AdminContentDoc {
+  id: string;
+  contentType: 'announcement' | 'mcq' | 'challenge';
+  title: string;
+  topic: string;
+  body: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  published: boolean;
+  authorUid: string;
   createdAt?: Timestamp | null;
 }
 
@@ -76,9 +92,49 @@ function shortBrowser(ua: string): string {
   return ua.slice(0, 24);
 }
 
+const MODULE_OPTIONS = [
+  'all',
+  'arrays',
+  'strings',
+  'stack',
+  'queue',
+  'linked-list',
+  'trees',
+  'graphs',
+  'heap',
+  'hashing',
+  'trie',
+  'segment-tree',
+  'fenwick-tree',
+  'dsu',
+  'sorting',
+  'searching',
+  'recursion',
+  'dp',
+  'greedy',
+  'memory-lab',
+  'race-arena',
+  'dry-run',
+  'debug-arena',
+  'puzzle-arena',
+  'playground',
+  'placement',
+  'ai-hub',
+  'mock-interview',
+  'roadmap',
+  'gamification',
+  'battle',
+  'profile',
+  'student-dashboard',
+  'dashboard',
+  'settings',
+];
+
 export const AdminDashboardView: React.FC = () => {
   const { authReady, user, isAdmin, loginWithGoogle, authBusy } = useAuth();
-  const [activeTab, setActiveTab] = useState<'users' | 'auth' | 'inspections'>('users');
+  const { showToast } = useToast();
+
+  const [activeTab, setActiveTab] = useState<'users' | 'auth' | 'inspections' | 'analytics' | 'cms'>('users');
   const [searchQuery, setSearchQuery] = useState('');
   const [authFilter, setAuthFilter] = useState<'all' | 'login' | 'logout'>('all');
   const [moduleFilter, setModuleFilter] = useState<string>('all');
@@ -86,6 +142,7 @@ export const AdminDashboardView: React.FC = () => {
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [authEvents, setAuthEvents] = useState<AuthEventDoc[]>([]);
   const [inspectionLogs, setInspectionLogs] = useState<InspectionLogDoc[]>([]);
+  const [cmsItems, setCmsItems] = useState<AdminContentDoc[]>([]);
   const [counts, setCounts] = useState({
     totalUsers: 0,
     onlineUsers: 0,
@@ -95,6 +152,14 @@ export const AdminDashboardView: React.FC = () => {
   });
   const [loading, setLoading] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  // CMS Form State
+  const [cmsType, setCmsType] = useState<'announcement' | 'mcq' | 'challenge'>('announcement');
+  const [cmsTitle, setCmsTitle] = useState('');
+  const [cmsTopic, setCmsTopic] = useState('graphs');
+  const [cmsDifficulty, setCmsDifficulty] = useState<'Easy' | 'Medium' | 'Hard'>('Medium');
+  const [cmsBody, setCmsBody] = useState('');
+  const [cmsSaving, setCmsSaving] = useState(false);
 
   const loadCounts = useCallback(async () => {
     if (!authReady || !user || !isAdmin) return;
@@ -118,11 +183,25 @@ export const AdminDashboardView: React.FC = () => {
     }
   }, [authReady, user, isAdmin]);
 
+  const loadCms = useCallback(async () => {
+    if (!authReady || !user || !isAdmin) return;
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'adminContent'), orderBy('createdAt', 'desc'), limit(40)),
+      );
+      setCmsItems(
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminContentDoc, 'id'>) })),
+      );
+    } catch {
+      // May be empty or unavailable on initial load
+    }
+  }, [authReady, user, isAdmin]);
+
   const manualRefresh = useCallback(async () => {
     if (!authReady || !user || !isAdmin) return;
     setLoading(true);
     try {
-      await loadCounts();
+      await Promise.all([loadCounts(), loadCms()]);
       const [uSnap, aSnap, iSnap] = await Promise.all([
         getDocs(query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(50))),
         getDocs(query(collection(db, 'authEvents'), orderBy('createdAt', 'desc'), limit(60))),
@@ -138,17 +217,18 @@ export const AdminDashboardView: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [authReady, user, isAdmin, loadCounts]);
+  }, [authReady, user, isAdmin, loadCounts, loadCms]);
 
   useEffect(() => {
     if (!authReady || !user || !isAdmin) return;
-    loadCounts();
+    void loadCounts();
+    void loadCms();
 
     const unsubUsers = onSnapshot(
       query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(50)),
       (snap) => {
         setUsersList(snap.docs.map((d) => d.data() as UserProfile));
-        loadCounts();
+        void loadCounts();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'users'),
     );
@@ -178,7 +258,7 @@ export const AdminDashboardView: React.FC = () => {
       unsubAuth();
       unsubInsp();
     };
-  }, [authReady, user, isAdmin, loadCounts]);
+  }, [authReady, user, isAdmin, loadCounts, loadCms]);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -219,6 +299,16 @@ export const AdminDashboardView: React.FC = () => {
     });
   }, [inspectionLogs, moduleFilter, searchQuery]);
 
+  const moduleBreakdown = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const log of inspectionLogs) {
+      map[log.moduleId] = (map[log.moduleId] || 0) + 1;
+    }
+    return Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10);
+  }, [inspectionLogs]);
+
   async function handleToggleAdminRole(target: UserProfile) {
     if (!user || target.uid === user.uid) return;
     const nextRole = target.role === 'admin' ? 'user' : 'admin';
@@ -241,6 +331,47 @@ export const AdminDashboardView: React.FC = () => {
       setActionMsg(`Updated ${target.displayName}'s role to ${nextRole}.`);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${target.uid}`);
+    }
+  }
+
+  async function handleSaveCmsItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user || !cmsTitle.trim() || !cmsBody.trim()) {
+      showToast('Missing fields', 'Enter both title and content body.', 'warning');
+      return;
+    }
+    setCmsSaving(true);
+    try {
+      const id = createSafeId('cms');
+      await setDoc(doc(db, 'adminContent', id), {
+        contentType: cmsType,
+        title: sanitizeString(cmsTitle, 140, 'Untitled'),
+        topic: sanitizeString(cmsTopic, 60, 'general'),
+        difficulty: cmsDifficulty,
+        body: sanitizeString(cmsBody, 2000, ''),
+        published: true,
+        authorUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setCmsTitle('');
+      setCmsBody('');
+      await loadCms();
+      showToast('Published CMS item', `Saved ${cmsType} to Firestore.`, 'success');
+    } catch (err) {
+      showToast('CMS write failed', err instanceof Error ? err.message : 'Unable to save item.', 'error');
+    } finally {
+      setCmsSaving(false);
+    }
+  }
+
+  async function handleDeleteCmsItem(itemId: string) {
+    try {
+      await deleteDoc(doc(db, 'adminContent', itemId));
+      setCmsItems((prev) => prev.filter((item) => item.id !== itemId));
+      showToast('CMS item deleted', itemId, 'info');
+    } catch (err) {
+      showToast('Delete failed', err instanceof Error ? err.message : 'Unable to delete item.', 'error');
     }
   }
 
@@ -319,7 +450,7 @@ export const AdminDashboardView: React.FC = () => {
             Admin Sign-In Required
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            Sign in with your administrator Google account to inspect login, logout, and DSA activity records.
+            Sign in with your administrator Google account to inspect login, logout, analytics, and CMS records.
           </p>
           <button
             type="button"
@@ -359,11 +490,11 @@ export const AdminDashboardView: React.FC = () => {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-cyan-500" />
             <h1 className="font-display font-bold text-2xl text-slate-900 dark:text-white">
-              Admin Audit & Inspection Dashboard
+              Admin Audit, Analytics & CMS
             </h1>
           </div>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Monitor live authentication sessions, login/logout counts, and all DSA workspace inspections.
+            Monitor live authentication sessions, inspection trails, platform analytics, and custom learning content.
           </p>
         </div>
 
@@ -444,88 +575,72 @@ export const AdminDashboardView: React.FC = () => {
       {/* Tabs & Filters */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#080e1f] overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setActiveTab('users')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === 'users'
-                  ? 'bg-cyan-600 text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Users ({usersList.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('auth')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === 'auth'
-                  ? 'bg-cyan-600 text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Login & Logout Logs ({authEvents.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('inspections')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === 'inspections'
-                  ? 'bg-cyan-600 text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Inspection Logs ({inspectionLogs.length})
-            </button>
+          <div className="inline-flex flex-wrap p-1 gap-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            {[
+              { id: 'users', label: `Users (${usersList.length})` },
+              { id: 'auth', label: `Login/Logout (${authEvents.length})` },
+              { id: 'inspections', label: `Inspections (${inspectionLogs.length})` },
+              { id: 'analytics', label: 'Platform Analytics' },
+              { id: 'cms', label: `Content CMS (${cmsItems.length})` },
+            ].map((tabItem) => (
+              <button
+                key={tabItem.id}
+                type="button"
+                onClick={() => setActiveTab(tabItem.id as typeof activeTab)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === tabItem.id
+                    ? 'bg-cyan-600 text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {tabItem.label}
+              </button>
+            ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[220px]">
-            {activeTab === 'auth' && (
-              <select
-                value={authFilter}
-                onChange={(e) => setAuthFilter(e.target.value as 'all' | 'login' | 'logout')}
-                aria-label="Filter auth event type"
-                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200"
-              >
-                <option value="all">All Events</option>
-                <option value="login">Logins Only</option>
-                <option value="logout">Logouts Only</option>
-              </select>
-            )}
+          {(activeTab === 'users' || activeTab === 'auth' || activeTab === 'inspections') && (
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto flex-1 justify-end min-w-0">
+              {activeTab === 'auth' && (
+                <select
+                  value={authFilter}
+                  onChange={(e) => setAuthFilter(e.target.value as 'all' | 'login' | 'logout')}
+                  aria-label="Filter auth event type"
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+                >
+                  <option value="all">All Events</option>
+                  <option value="login">Logins Only</option>
+                  <option value="logout">Logouts Only</option>
+                </select>
+              )}
 
-            {activeTab === 'inspections' && (
-              <select
-                value={moduleFilter}
-                onChange={(e) => setModuleFilter(e.target.value)}
-                aria-label="Filter module"
-                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200"
-              >
-                <option value="all">All Modules</option>
-                <option value="arrays">Arrays</option>
-                <option value="stack">Stack</option>
-                <option value="queue">Queue</option>
-                <option value="linked-list">Linked List</option>
-                <option value="trees">Trees</option>
-                <option value="sorting">Sorting</option>
-                <option value="searching">Searching</option>
-                <option value="dashboard">Dashboard</option>
-                <option value="settings">Settings</option>
-              </select>
-            )}
+              {activeTab === 'inspections' && (
+                <select
+                  value={moduleFilter}
+                  onChange={(e) => setModuleFilter(e.target.value)}
+                  aria-label="Filter module"
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200"
+                >
+                  {MODULE_OPTIONS.map((m) => (
+                    <option key={m} value={m}>
+                      {m === 'all' ? 'All Modules' : m}
+                    </option>
+                  ))}
+                </select>
+              )}
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter by user, email, action..."
-                aria-label="Search audit records"
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
-              />
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter by user, email, action..."
+                  aria-label="Search audit records"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {actionMsg && (
@@ -534,7 +649,7 @@ export const AdminDashboardView: React.FC = () => {
           </div>
         )}
 
-        {/* Data Tables */}
+        {/* Data Tables & Analytics & CMS */}
         <div className="overflow-x-auto">
           {activeTab === 'users' && (
             <table className="w-full text-left text-xs">
@@ -711,6 +826,179 @@ export const AdminDashboardView: React.FC = () => {
                 )}
               </tbody>
             </table>
+          )}
+
+          {activeTab === 'analytics' && (
+            <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/60 p-4 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-cyan-500" />
+                  Most Active DSA Modules (Recent 80 Logs)
+                </h3>
+                {moduleBreakdown.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
+                    No inspection telemetry captured yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {moduleBreakdown.map(([mod, count]) => {
+                      const maxC = moduleBreakdown[0][1] || 1;
+                      const pct = Math.round((count / maxC) * 100);
+                      return (
+                        <div key={mod} className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{mod}</span>
+                            <span className="font-mono text-cyan-600 dark:text-cyan-400 tabular-nums">{count} events</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div className="h-full bg-cyan-500" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/60 p-4 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Session & Engagement Summary
+                </h3>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 p-3">
+                    <p className="text-slate-500 dark:text-slate-400">Avg Logins / User</p>
+                    <p className="text-lg font-mono font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                      {counts.totalUsers > 0 ? (counts.totalLogins / counts.totalUsers).toFixed(1) : '0.0'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 p-3">
+                    <p className="text-slate-500 dark:text-slate-400">Avg Inspections / User</p>
+                    <p className="text-lg font-mono font-bold text-purple-500 mt-1 tabular-nums">
+                      {counts.totalUsers > 0 ? (counts.totalInspections / counts.totalUsers).toFixed(1) : '0.0'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 p-3">
+                    <p className="text-slate-500 dark:text-slate-400">Active Online Ratio</p>
+                    <p className="text-lg font-mono font-bold text-emerald-500 mt-1 tabular-nums">
+                      {counts.totalUsers > 0 ? `${Math.round((counts.onlineUsers / counts.totalUsers) * 100)}%` : '0%'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 p-3">
+                    <p className="text-slate-500 dark:text-slate-400">CMS Published Items</p>
+                    <p className="text-lg font-mono font-bold text-cyan-500 mt-1 tabular-nums">
+                      {cmsItems.length}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'cms' && (
+            <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <form
+                onSubmit={handleSaveCmsItem}
+                className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/60 p-4 space-y-3"
+              >
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <FilePlus2 className="w-4 h-4 text-cyan-500" />
+                  Create Platform Announcement or Practice Prompt
+                </h3>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <select
+                    value={cmsType}
+                    onChange={(e) => setCmsType(e.target.value as typeof cmsType)}
+                    className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="announcement">Announcement</option>
+                    <option value="mcq">Practice MCQ</option>
+                    <option value="challenge">Challenge Note</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={cmsTopic}
+                    onChange={(e) => setCmsTopic(e.target.value)}
+                    placeholder="Topic (e.g. graphs)"
+                    className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                  />
+                  <select
+                    value={cmsDifficulty}
+                    onChange={(e) => setCmsDifficulty(e.target.value as typeof cmsDifficulty)}
+                    className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="Easy">Easy</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Hard">Hard</option>
+                  </select>
+                </div>
+
+                <input
+                  type="text"
+                  value={cmsTitle}
+                  onChange={(e) => setCmsTitle(e.target.value)}
+                  placeholder="Title (e.g. Weekly Segment Tree Contest)"
+                  className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+                />
+
+                <textarea
+                  value={cmsBody}
+                  onChange={(e) => setCmsBody(e.target.value)}
+                  rows={4}
+                  placeholder="Write announcement details, MCQ question + answer explanation, or challenge brief..."
+                  className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 px-3 py-2 text-xs resize-y"
+                />
+
+                <button
+                  type="submit"
+                  disabled={cmsSaving}
+                  className="w-full rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {cmsSaving ? 'Publishing...' : 'Publish to Firestore CMS'}
+                </button>
+              </form>
+
+              <div className="lg:col-span-7 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Published CMS Entries ({cmsItems.length})
+                </h3>
+                {cmsItems.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-white/10">
+                    No CMS content published yet. Use the form on the left to add announcements or practice notes.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+                    {cmsItems.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/60 p-3.5 flex items-start justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                            <span className="uppercase font-bold text-cyan-600 dark:text-cyan-400">
+                              {item.contentType}
+                            </span>
+                            <span className="text-slate-400">· {item.topic} · {item.difficulty}</span>
+                          </div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-white">{item.title}</p>
+                          <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
+                            {item.body}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCmsItem(item.id)}
+                          aria-label={`Delete ${item.title}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>

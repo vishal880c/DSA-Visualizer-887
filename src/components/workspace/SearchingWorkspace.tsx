@@ -152,7 +152,7 @@ export const SearchingWorkspace: React.FC<WorkspaceSharedProps> = ({
               onChange={(e) => setCustomInput(e.target.value)}
               aria-label="Search array input"
               placeholder="e.g. 8, 15, 23, 34, 42"
-              className="flex-1 min-w-[160px] px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full sm:w-auto flex-1 min-w-0 sm:min-w-[160px] px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
             <button
               type="button"

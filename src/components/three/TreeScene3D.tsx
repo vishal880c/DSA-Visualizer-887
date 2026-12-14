@@ -9,9 +9,10 @@ interface TreeNodeMeshProps {
   node: PositionedTreeNode;
   tone: NodeVisualTone;
   isRoot: boolean;
+  showBalance: boolean;
 }
 
-const TreeNodeMesh: React.FC<TreeNodeMeshProps> = ({ node, tone, isRoot }) => {
+const TreeNodeMesh: React.FC<TreeNodeMeshProps> = ({ node, tone, isRoot, showBalance }) => {
   const groupRef = useRef<THREE.Group>(null);
 
   const valueTexture = useMemo(
@@ -39,8 +40,23 @@ const TreeNodeMesh: React.FC<TreeNodeMeshProps> = ({ node, tone, isRoot }) => {
     });
   }, [isRoot]);
 
+  const bfTexture = useMemo(() => {
+    if (!showBalance || node.balanceFactor === undefined) return null;
+    const bf = node.balanceFactor;
+    const imbalanced = Math.abs(bf) > 1;
+    return createLabelTexture(`bf=${bf > 0 ? `+${bf}` : bf}`, {
+      width: 150,
+      height: 58,
+      bg: imbalanced ? 'rgba(127, 29, 29, 0.92)' : 'rgba(15, 23, 42, 0.9)',
+      border: imbalanced ? '#f43f5e' : '#38bdf8',
+      color: imbalanced ? '#fda4af' : '#7dd3fc',
+      fontSize: 26,
+    });
+  }, [showBalance, node.balanceFactor]);
+
   useEffect(() => () => valueTexture.dispose(), [valueTexture]);
   useEffect(() => () => rootTexture?.dispose(), [rootTexture]);
+  useEffect(() => () => bfTexture?.dispose(), [bfTexture]);
 
   useFrame((_, delta) => {
     if (!groupRef.current) return;
@@ -87,6 +103,13 @@ const TreeNodeMesh: React.FC<TreeNodeMeshProps> = ({ node, tone, isRoot }) => {
         <mesh position={[0, 0.86, 0]}>
           <planeGeometry args={[0.85, 0.34]} />
           <meshBasicMaterial map={rootTexture} transparent />
+        </mesh>
+      )}
+
+      {bfTexture && (
+        <mesh position={[0, -0.78, 0.35]}>
+          <planeGeometry args={[0.82, 0.3]} />
+          <meshBasicMaterial map={bfTexture} transparent />
         </mesh>
       )}
     </group>
@@ -158,6 +181,7 @@ export const TreeScene3D: React.FC<{ state: TreeStepState }> = ({ state }) => {
             node={node}
             tone={tone}
             isRoot={node.id === rootId}
+            showBalance={state.mode === 'avl'}
           />
         );
       })}

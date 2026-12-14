@@ -25,6 +25,8 @@ const ALG_OPTIONS: { id: GraphAlgorithm; label: string; opKey: string }[] = [
   { id: 'bfs', label: 'BFS', opKey: 'graph-bfs' },
   { id: 'dfs', label: 'DFS', opKey: 'graph-dfs' },
   { id: 'dijkstra', label: 'Dijkstra', opKey: 'graph-dijkstra' },
+  { id: 'bellman-ford', label: 'Bellman-Ford', opKey: 'graph-bellman-ford' },
+  { id: 'floyd-warshall', label: 'Floyd-Warshall', opKey: 'graph-floyd-warshall' },
   { id: 'prim', label: "Prim's MST", opKey: 'graph-prim' },
   { id: 'kruskal', label: "Kruskal's MST", opKey: 'graph-kruskal' },
 ];
@@ -113,7 +115,7 @@ export const GraphWorkspace: React.FC<WorkspaceSharedProps> = ({
                 value={presetIdx}
                 onChange={(e) => handlePresetChange(Number(e.target.value))}
                 aria-label="Graph preset"
-                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+                className="max-w-full min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
               >
                 {GRAPH_PRESETS.map((p, idx) => (
                   <option key={p.id} value={idx}>
@@ -137,7 +139,7 @@ export const GraphWorkspace: React.FC<WorkspaceSharedProps> = ({
                 </select>
               </label>
 
-              {algorithm === 'dijkstra' && (
+              {(algorithm === 'dijkstra' || algorithm === 'bellman-ford') && (
                 <label className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
                   <span>Target</span>
                   <select
@@ -184,6 +186,45 @@ export const GraphWorkspace: React.FC<WorkspaceSharedProps> = ({
             <span>Rose: Cycle Rejected</span>
           </div>
         </div>
+
+        {curr.state.matrix && (
+          <div className="p-2.5 rounded-xl border border-cyan-500/25 bg-white/95 dark:bg-[#080e1f]/95 overflow-x-auto">
+            <div className="text-[11px] font-semibold text-cyan-500 mb-1.5">
+              Floyd-Warshall All-Pairs Distance Matrix
+            </div>
+            <table className="text-xs font-mono border-collapse">
+              <thead>
+                <tr>
+                  <th className="px-2 py-1 text-slate-400 border border-slate-200 dark:border-slate-800">↓ / →</th>
+                  {preset.nodes.map((n) => (
+                    <th key={n.id} className="px-2.5 py-1 text-cyan-400 border border-slate-200 dark:border-slate-800">
+                      {n.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {curr.state.matrix.map((row, ri) => (
+                  <tr key={`fw-r-${ri}`}>
+                    <td className="px-2 py-1 font-bold text-cyan-400 border border-slate-200 dark:border-slate-800">
+                      {preset.nodes[ri]?.label}
+                    </td>
+                    {row.map((cell, ci) => (
+                      <td
+                        key={`fw-c-${ri}-${ci}`}
+                        className={`px-2.5 py-1 text-center border border-slate-200 dark:border-slate-800 ${
+                          ri === ci ? 'text-slate-500' : 'text-slate-800 dark:text-slate-100'
+                        }`}
+                      >
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="flex-1 min-h-[340px]">
           <VisualizerCanvas

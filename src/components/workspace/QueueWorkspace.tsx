@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { Plus, Minus, RotateCcw } from 'lucide-react';
 import {
+  buildCircularDequeueSteps,
+  buildCircularEnqueueSteps,
   buildQueueDequeueSteps,
   buildQueueEnqueueSteps,
+  createCircularQueueSnapshot,
   createQueueItems,
+  type CircularQueueSnapshot,
 } from '../../dsa/queueEngine';
 import { CODE_CATALOG } from '../../dsa/codeCatalog';
-import type { AlgorithmStep, CodeLanguage, QueueStepState } from '../../dsa/types';
+import type { AlgorithmStep, CodeLanguage, QueueMode, QueueStepState } from '../../dsa/types';
 import { useStepPlayback } from '../../hooks/useStepPlayback';
 import { useProgress } from '../../contexts/ProgressContext';
 import { VisualizerCanvas } from '../three/VisualizerCanvas';
@@ -33,6 +37,7 @@ function makeIdleStep(items: { id: string; value: number }[]): AlgorithmStep<Que
         ? `Queue ready (length ${items.length}/10). FRONT=${items[0].value}, REAR=${items[items.length - 1].value}.`
         : 'Queue is empty. Enqueue an element to start.',
     state: {
+      mode: 'linear',
       items,
       frontIndex: items.length > 0 ? 0 : -1,
       rearIndex: items.length - 1,
@@ -50,6 +55,29 @@ function makeIdleStep(items: { id: string; value: number }[]): AlgorithmStep<Que
   };
 }
 
+function makeCircularIdleStep(snap: CircularQueueSnapshot): AlgorithmStep<QueueStepState> {
+  const items = snap.slots.filter((x): x is { id: string; value: number } => Boolean(x));
+  return {
+    id: 0,
+    description: `Circular Queue ring ready (cap=${snap.capacity}). FRONT=${snap.frontIndex}, REAR=${snap.rearIndex}.`,
+    state: {
+      mode: 'circular',
+      capacity: snap.capacity,
+      slots: snap.slots,
+      items,
+      frontIndex: snap.frontIndex,
+      rearIndex: snap.rearIndex,
+      activeIndex: null,
+      enteringId: null,
+      leavingItem: null,
+    },
+    activeLineJava: 1,
+    activeLinePython: 1,
+    stateSummary: `Ring cap=${snap.capacity} · FRONT=${snap.frontIndex}, REAR=${snap.rearIndex}`,
+    tone: 'idle',
+  };
+}
+
 export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
   isDark,
   language,
@@ -62,9 +90,12 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
 }) => {
   const { recordVisualizationOp } = useProgress();
   const initialItems = React.useMemo(() => createQueueItems([10, 25, 40, 55]), []);
+  const [queueMode, setQueueMode] = useState<QueueMode>('linear');
   const [valueInput, setValueInput] = useState('70');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [opKey, setOpKey] = useState<'queue-enqueue' | 'queue-dequeue'>('queue-enqueue');
+  const [opKey, setOpKey] = useState<
+    'queue-enqueue' | 'queue-dequeue' | 'queue-circular-enqueue' | 'queue-circular-dequeue'
+  >('queue-enqueue');
 
   const playback = useStepPlayback<QueueStepState>(
     [makeIdleStep(initialItems)],
@@ -73,7 +104,20 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
     onStepAdvance,
   );
 
-  const latestItems = playback.steps[playback.steps.length - 1]?.state.items ?? [];
+  const latestState = playback.steps[playback.steps.length - 1]?.state;
+  const latestItems = latestState?.items ?? [];
+
+  function handleModeSwitch(mode: QueueMode) {
+    setQueueMode(mode);
+    setErrorMsg(null);
+    if (mode === 'circular') {
+      setOpKey('queue-circular-enqueue');
+      playback.loadSteps([makeCircularIdleStep(createCircularQueueSnapshot([10, 25, 40, 55], 8))], false);
+    } else {
+      setOpKey('queue-enqueue');
+      playback.loadSteps([makeIdleStep(createQueueItems([10, 25, 40, 55]))], false);
+    }
+  }
 
   function handleEnqueue() {
     const val = Number(valueInput.trim());
@@ -82,6 +126,19 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
       return;
     }
     setErrorMsg(null);
+    if (queueMode === 'circular') {
+      setOpKey('queue-circular-enqueue');
+      const snap: CircularQueueSnapshot = {
+        slots: latestState?.slots ?? Array.from({ length: 8 }, () => null),
+        frontIndex: latestState?.frontIndex ?? -1,
+        rearIndex: latestState?.rearIndex ?? -1,
+        capacity: latestState?.capacity ?? 8,
+      };
+      playback.loadSteps(buildCircularEnqueueSteps(snap, val));
+      onInspect?.('Circular Enqueue', `Enqueued ${val} in Circular Queue`);
+      recordVisualizationOp('queue', `Circular Queue Enqueue ${val}`);
+      return;
+    }
     setOpKey('queue-enqueue');
     playback.loadSteps(buildQueueEnqueueSteps(latestItems, val, 10));
     onInspect?.('Enqueue', `Enqueued ${val} at REAR`);
@@ -90,6 +147,19 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
 
   function handleDequeue() {
     setErrorMsg(null);
+    if (queueMode === 'circular') {
+      setOpKey('queue-circular-dequeue');
+      const snap: CircularQueueSnapshot = {
+        slots: latestState?.slots ?? Array.from({ length: 8 }, () => null),
+        frontIndex: latestState?.frontIndex ?? -1,
+        rearIndex: latestState?.rearIndex ?? -1,
+        capacity: latestState?.capacity ?? 8,
+      };
+      playback.loadSteps(buildCircularDequeueSteps(snap));
+      onInspect?.('Circular Dequeue', `Dequeued FRONT in Circular Queue`);
+      recordVisualizationOp('queue', `Circular Queue Dequeue`);
+      return;
+    }
     setOpKey('queue-dequeue');
     playback.loadSteps(buildQueueDequeueSteps(latestItems));
     onInspect?.('Dequeue', `Dequeued FRONT element (length was ${latestItems.length})`);
@@ -98,7 +168,11 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
 
   function handleResetQueue() {
     setErrorMsg(null);
-    playback.loadSteps([makeIdleStep(createQueueItems([10, 25, 40, 55]))], false);
+    if (queueMode === 'circular') {
+      playback.loadSteps([makeCircularIdleStep(createCircularQueueSnapshot([10, 25, 40, 55], 8))], false);
+    } else {
+      playback.loadSteps([makeIdleStep(createQueueItems([10, 25, 40, 55]))], false);
+    }
   }
 
   const snippet = CODE_CATALOG[opKey];
@@ -110,6 +184,22 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
         <div className="p-3 rounded-xl border border-slate-200 dark:border-cyan-500/20 bg-white/95 dark:bg-[#080e1f]/95 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-900">
+                {(['linear', 'circular'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => handleModeSwitch(m)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                      queueMode === m
+                        ? 'bg-cyan-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-cyan-400'
+                    }`}
+                  >
+                    {m === 'linear' ? 'Linear Queue' : 'Circular Queue'}
+                  </button>
+                ))}
+              </div>
               <label htmlFor="queue-val" className="text-xs font-medium text-slate-600 dark:text-slate-300">
                 Value
               </label>
@@ -161,9 +251,9 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
         <div className="flex-1 min-h-[340px]">
           <VisualizerCanvas
             isDark={isDark}
-            cameraPosition={[0, 3.2, 10.2]}
+            cameraPosition={queueMode === 'circular' ? [0, 5.2, 10.5] : [0, 3.2, 10.2]}
             caption={curr.description}
-            isEmpty={curr.state.items.length === 0}
+            isEmpty={queueMode === 'linear' && curr.state.items.length === 0}
             emptyMessage="Queue is empty. Click Enqueue to insert at REAR."
           >
             <QueueScene3D state={curr.state} />
@@ -186,7 +276,7 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
       </div>
 
       <InspectorPanel
-        moduleName="Queue (FIFO)"
+        moduleName={queueMode === 'circular' ? 'Circular Queue (Ring)' : 'Queue (FIFO)'}
         operationName={snippet.title}
         snippet={snippet}
         language={language}
@@ -196,6 +286,7 @@ export const QueueWorkspace: React.FC<WorkspaceSharedProps> = ({
         stepDescription={curr.description}
         stateSummary={curr.stateSummary}
         variables={curr.variables ?? {
+          mode: queueMode,
           size: curr.state.items.length,
           frontIndex: curr.state.frontIndex,
           rearIndex: curr.state.rearIndex,

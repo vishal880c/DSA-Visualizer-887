@@ -33,7 +33,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
   const atEnd = currentStepIndex >= totalSteps - 1;
 
   return (
-    <div className="shrink-0 px-4 py-3 rounded-xl border border-slate-200 dark:border-cyan-500/20 bg-white/95 dark:bg-[#080e1f]/95 flex flex-wrap items-center justify-between gap-3">
+    <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-slate-200 dark:border-cyan-500/20 bg-white/95 dark:bg-[#080e1f]/95 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
       {/* Primary transport controls */}
       <div className="flex items-center gap-1.5">
         <button
@@ -93,7 +93,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
       </div>
 
       {/* Step progress scrubber */}
-      <div className="flex items-center gap-3 flex-1 min-w-[180px] max-w-md">
+      <div className="flex items-center gap-3 flex-1 min-w-[140px] max-w-md">
         <input
           type="range"
           min={0}

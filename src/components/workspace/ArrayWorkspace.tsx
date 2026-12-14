@@ -178,20 +178,20 @@ export const ArrayWorkspace: React.FC<WorkspaceSharedProps> = ({
   const curr = playback.currentStep;
 
   return (
-    <div className="flex-1 flex flex-col xl:flex-row gap-4 p-4 min-h-0 overflow-y-auto xl:overflow-hidden">
+    <div className="flex-1 flex flex-col xl:flex-row gap-3 sm:gap-4 p-3 sm:p-4 min-h-0 overflow-y-auto xl:overflow-hidden">
       {/* Center Visualization Column */}
-      <div className="flex-1 flex flex-col gap-3 min-w-0 min-h-[540px] xl:min-h-0">
+      <div className="flex-1 flex flex-col gap-3 min-w-0 min-h-[460px] sm:min-h-[540px] xl:min-h-0">
         {/* Operation Toolbar */}
         <div className="p-3 rounded-xl border border-slate-200 dark:border-cyan-500/20 bg-white/95 dark:bg-[#080e1f]/95 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto flex-1 min-w-0">
               <input
                 type="text"
                 value={customInput}
                 onChange={(e) => setCustomInput(e.target.value)}
                 placeholder="e.g. 14, 28, 7, 42"
                 aria-label="Custom array values"
-                className="flex-1 min-w-[160px] px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
+                className="flex-1 min-w-[120px] px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-cyan-500"
               />
               <button
                 type="button"

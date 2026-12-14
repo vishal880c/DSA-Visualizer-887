@@ -8,6 +8,23 @@ export interface PlaygroundTemplate {
   stdin: string;
 }
 
+export const PLAIN_STARTERS: Record<CodeLanguage, { code: string; stdin: string }> = {
+  python: {
+    code: `# Plain Python 3 Playground
+print("Hello, DSA Visualizer!")
+`,
+    stdin: '',
+  },
+  java: {
+    code: `public class Main {
+    public static void main(String[] args) {
+        System.out.println("Hello, DSA Visualizer!");
+    }
+}`,
+    stdin: '',
+  },
+};
+
 export const PLAYGROUND_TEMPLATES: PlaygroundTemplate[] = [
   {
     id: 'py-two-sum',

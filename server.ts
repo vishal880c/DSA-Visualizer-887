@@ -1,10 +1,13 @@
 import 'dotenv/config';
+import http from 'http';
+import crypto from 'crypto';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { execFile } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { WebSocketServer, WebSocket } from 'ws';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -490,6 +493,632 @@ Explain in 2–4 crisp sentences what changed and why.`;
     }
   });
 
+  app.post('/api/ai/assistant', async (req: Request, res: Response) => {
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini API key is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
+        code: 'MISSING_API_KEY',
+      });
+      return;
+    }
+
+    const { mode, languageMode, codeLanguage, topic, code, question, difficulty } = req.body ?? {};
+    const safeMode = typeof mode === 'string' ? mode : 'doubt';
+    const langDirective = getToneDirective(languageMode);
+    const safeCode = typeof code === 'string' ? code.slice(0, 8000) : '';
+    const safeQuestion = typeof question === 'string' ? question.slice(0, 2000) : '';
+    const safeTopic = typeof topic === 'string' ? topic.slice(0, 200) : 'Data Structures & Algorithms';
+
+    if (safeMode === 'generate-question') {
+      try {
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Generate one original ${typeof difficulty === 'string' ? difficulty : 'Medium'} DSA coding problem for topic: ${safeTopic}. ${langDirective} Include clean stdin/stdout starter templates in both Python and Java so the student can immediately test their solution.`,
+            config: {
+              systemInstruction:
+                'Generate a well-formed competitive programming / interview coding challenge with deterministic stdin and exact expected stdout.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  difficulty: { type: Type.STRING },
+                  topic: { type: Type.STRING },
+                  statement: { type: Type.STRING },
+                  constraints: { type: Type.STRING },
+                  sampleStdin: { type: Type.STRING },
+                  expectedStdout: { type: Type.STRING },
+                  starterPython: { type: Type.STRING },
+                  starterJava: { type: Type.STRING },
+                  hint: { type: Type.STRING },
+                },
+                required: [
+                  'title',
+                  'difficulty',
+                  'topic',
+                  'statement',
+                  'constraints',
+                  'sampleStdin',
+                  'expectedStdout',
+                  'starterPython',
+                  'starterJava',
+                  'hint',
+                ],
+              },
+            },
+          }),
+        );
+        const generated = JSON.parse((response.text ?? '{}').trim());
+        res.json({ mode: 'generate-question', problem: generated });
+      } catch (err) {
+        const formatted = formatGeminiError(err);
+        res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+      }
+      return;
+    }
+
+    let prompt = '';
+    switch (safeMode) {
+      case 'review':
+        prompt = `Perform a thorough senior-engineer code review of this ${codeLanguage || 'DSA'} code for topic "${safeTopic}":
+${safeCode}
+Focus on: (1) Correctness & edge cases, (2) Readability & naming, (3) Specific bugs or improvements with concrete examples.`;
+        break;
+      case 'complexity':
+        prompt = `Analyze exact Time and Space complexity for this ${codeLanguage || 'DSA'} solution on "${safeTopic}":
+${safeCode || safeQuestion}
+Break down: (1) Best, Average, Worst Time Complexity with reasoning, (2) Auxiliary vs Total Space Complexity, (3) Bottleneck loop/recursion call.`;
+        break;
+      case 'optimize':
+        prompt = `Suggest step-by-step optimizations for this ${codeLanguage || 'DSA'} code on "${safeTopic}":
+${safeCode || safeQuestion}
+Show how to move from brute-force to an optimal algorithm/data structure and mention the trade-offs.`;
+        break;
+      case 'compare-lang':
+        prompt = `Compare Java vs Python implementations for "${safeTopic}" (${safeQuestion || 'standard interview usage'}).
+Highlight: (1) Built-in collections/APIs (e.g. PriorityQueue vs heapq, HashMap vs dict), (2) Overflow / recursion / performance nuances, (3) Concise code comparison.`;
+        break;
+      case 'roadmap':
+        prompt = `Create a structured 4-week study plan focused on "${safeTopic}". User context: "${safeQuestion || 'Preparing for coding placements'}". Give daily/weekly milestones and must-solve patterns.`;
+        break;
+      case 'doubt':
+      default:
+        prompt = `Answer this student DSA doubt clearly with a concrete dry-run example:
+Topic: ${safeTopic}
+Doubt: ${safeQuestion || 'Explain how to approach problems in this topic.'}
+${safeCode ? `Student code:\n${safeCode}` : ''}`;
+        break;
+    }
+
+    try {
+      const response = await withRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `${langDirective}\n\n${prompt}`,
+          config: {
+            systemInstruction:
+              'You are an encouraging, precise DSA mentor and senior interviewer inside DSA Visualizer (developed by Vishal — Instagram: @vishalsah__, Email: vishalkr3r@gmail.com). Keep responses well-structured, practical, and under 280 words.',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        }),
+      );
+      res.json({ mode: safeMode, answer: response.text ?? 'No response returned.' });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/ai/interview', async (req: Request, res: Response) => {
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini API key is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
+        code: 'MISSING_API_KEY',
+      });
+      return;
+    }
+
+    const { action, track, difficulty, languageMode, history, code, currentQuestion } = req.body ?? {};
+    const safeAction = action === 'evaluate' || action === 'followup' ? action : 'start';
+    const safeTrack = typeof track === 'string' ? track : 'DSA';
+    const safeDiff = typeof difficulty === 'string' ? difficulty : 'Medium';
+    const langDirective = getToneDirective(languageMode);
+
+    try {
+      if (safeAction === 'start') {
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `${langDirective}
+You are conducting a live technical mock interview for track "${safeTrack}" at "${safeDiff}" difficulty.
+Greet the candidate briefly, present ONE crisp interview problem or technical question, and ask them to explain their approach before coding.`,
+            config: {
+              systemInstruction:
+                'Return valid JSON with fields: questionTitle, questionPrompt, interviewerReply.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  questionTitle: { type: Type.STRING },
+                  questionPrompt: { type: Type.STRING },
+                  interviewerReply: { type: Type.STRING },
+                },
+                required: ['questionTitle', 'questionPrompt', 'interviewerReply'],
+              },
+            },
+          }),
+        );
+        const parsed = JSON.parse((response.text ?? '{}').trim());
+        res.json(parsed);
+        return;
+      }
+
+      const transcript = Array.isArray(history)
+        ? history
+            .slice(-10)
+            .map((m: { role?: string; text?: string }) => `${m.role || 'user'}: ${String(m.text || '').slice(0, 800)}`)
+            .join('\n')
+        : '';
+      const safeCode = typeof code === 'string' ? code.slice(0, 6000) : '';
+
+      if (safeAction === 'followup') {
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `${langDirective}
+Mock Interview Track: ${safeTrack} (${safeDiff})
+Problem: ${currentQuestion || 'Technical Interview'}
+Conversation so far:
+${transcript}
+
+Candidate's current code pad:
+${safeCode || '(empty)'}
+
+Respond like a real senior interviewer: acknowledge what is right or spot any bug/gap, and ask ONE focused follow-up question (edge cases, optimization, or time/space complexity). Max 130 words.`,
+            config: {
+              systemInstruction:
+                'Be constructive, realistic, and concise like a FAANG technical interviewer.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          }),
+        );
+        res.json({ interviewerReply: response.text ?? 'Walk me through the time and space complexity of your approach.' });
+        return;
+      }
+
+      // evaluate
+      const response = await withRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `${langDirective}
+Evaluate this completed mock interview for track "${safeTrack}" (${safeDiff}).
+Problem: ${currentQuestion || 'Technical Interview'}
+Transcript:
+${transcript}
+
+Final code:
+${safeCode || '(no code written)'}
+
+Provide fair, realistic scores (0-100) and actionable feedback.`,
+          config: {
+            systemInstruction:
+              'Score the candidate honestly based on transcript depth, code accuracy, complexity understanding, and communication.',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                overallScore: { type: Type.INTEGER },
+                problemSolving: { type: Type.INTEGER },
+                codeQuality: { type: Type.INTEGER },
+                communication: { type: Type.INTEGER },
+                complexityAnalysis: { type: Type.INTEGER },
+                summary: { type: Type.STRING },
+                strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+                improvements: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: [
+                'overallScore',
+                'problemSolving',
+                'codeQuality',
+                'communication',
+                'complexityAnalysis',
+                'summary',
+                'strengths',
+                'improvements',
+              ],
+            },
+          },
+        }),
+      );
+      const scorecard = JSON.parse((response.text ?? '{}').trim());
+      res.json({ scorecard });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/ai/communication', async (req: Request, res: Response) => {
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini API key is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
+        code: 'MISSING_API_KEY',
+      });
+      return;
+    }
+
+    const {
+      mode,
+      comfortLanguage = 'Hindi',
+      targetLanguage = 'English',
+      topic = 'Job Interview & Self Introduction',
+      userText = '',
+      promptContext = '',
+      history = [],
+    } = req.body ?? {};
+
+    const safeComfort = String(comfortLanguage).slice(0, 60);
+    const safeTarget = String(targetLanguage).slice(0, 60);
+    const safeTopic = String(topic).slice(0, 180);
+    const safeUserText = String(userText).slice(0, 4000);
+    const safeContext = String(promptContext).slice(0, 4000);
+
+    try {
+      if (mode === 'generate-topic') {
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Generate ONE fresh, engaging placement/communication conversation or Group Discussion scenario in ${safeTarget} (distinct from "${safeTopic}"). Include a realistic roleplay prompt, an opening icebreaker question in ${safeTarget}, and 4 useful vocabulary phrases with brief meanings in ${safeComfort}.`,
+            config: {
+              systemInstruction: 'Return clean JSON with topic, prompt, starterQuestion, and keyVocabulary.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  topic: { type: Type.STRING },
+                  prompt: { type: Type.STRING },
+                  starterQuestion: { type: Type.STRING },
+                  keyVocabulary: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['topic', 'prompt', 'starterQuestion', 'keyVocabulary'],
+              },
+            },
+          }),
+        );
+        res.json(JSON.parse((response.text ?? '{}').trim()));
+        return;
+      }
+
+      if (mode === 'coach-turn') {
+        const transcript = Array.isArray(history)
+          ? history
+              .slice(-8)
+              .map((h: { role?: string; text?: string }) => `${h.role || 'user'}: ${String(h.text || '').slice(0, 500)}`)
+              .join('\n')
+          : '';
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `You are a friendly 1-on-1 speaking partner and communication coach.
+Target Language to practice: ${safeTarget}
+Learner's Comfort Language (to explain mistakes): ${safeComfort}
+Conversation Topic: ${safeTopic}
+
+Recent conversation:
+${transcript}
+
+Learner just said:
+"${safeUserText}"
+
+Tasks:
+1. Reply naturally as a live 1-on-1 speaking partner in ${safeTarget} (keep conversation flowing with a follow-up question, 2-3 sentences).
+2. Analyze the learner's message for grammar, tense, phrasing, or vocabulary mistakes.
+3. If there is any error OR a much more natural phrasing, set hasMistake = true, provide "youSaid" (exact phrase), "betterVersion" (polished ${safeTarget}), and "explanationInComfortLanguage" written warmly in ${safeComfort} using the signature coaching style ("Aapka ye nahin, ye hoga..." when ${safeComfort} includes Hindi/Hinglish, or equivalent warm native phrasing in ${safeComfort}). If the sentence is already strong, set hasMistake = false and praise + suggest an optional pro-level upgrade in ${safeComfort}.
+4. Score fluencyScore, grammarScore, vocabScore, confidenceScore from 0 to 100.`,
+            config: {
+              systemInstruction:
+                'Return strictly valid JSON matching the schema. Be encouraging, accurate, and natural.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  partnerReply: { type: Type.STRING },
+                  hasMistake: { type: Type.BOOLEAN },
+                  youSaid: { type: Type.STRING },
+                  betterVersion: { type: Type.STRING },
+                  explanationInComfortLanguage: { type: Type.STRING },
+                  tipInTargetLanguage: { type: Type.STRING },
+                  fluencyScore: { type: Type.INTEGER },
+                  grammarScore: { type: Type.INTEGER },
+                  vocabScore: { type: Type.INTEGER },
+                  confidenceScore: { type: Type.INTEGER },
+                },
+                required: [
+                  'partnerReply',
+                  'hasMistake',
+                  'youSaid',
+                  'betterVersion',
+                  'explanationInComfortLanguage',
+                  'tipInTargetLanguage',
+                  'fluencyScore',
+                  'grammarScore',
+                  'vocabScore',
+                  'confidenceScore',
+                ],
+              },
+            },
+          }),
+        );
+        res.json(JSON.parse((response.text ?? '{}').trim()));
+        return;
+      }
+
+      if (mode === 'speaking-drill') {
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: safeUserText
+              ? `Evaluate a learner's ${safeComfort} -> ${safeTarget} spoken/typed translation.
+Prompt shown in ${safeComfort}: "${safeContext}"
+Learner responded in ${safeTarget}: "${safeUserText}"
+Provide accurate evaluation, natural ${safeTarget} correction, and explanation in ${safeComfort} ("Aapka ye nahin, ye hoga" style if Hindi).`
+              : `Create ONE practical placement/daily-life ${safeComfort} -> ${safeTarget} translation speaking drill on topic "${safeTopic}". Give a natural prompt sentence in ${safeComfort}, the ideal target sentence in ${safeTarget}, and a short hint in ${safeComfort}.`,
+            config: {
+              systemInstruction: 'Return strict JSON matching schema.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  comfortPrompt: { type: Type.STRING },
+                  idealTargetSentence: { type: Type.STRING },
+                  hintInComfort: { type: Type.STRING },
+                  isCorrect: { type: Type.BOOLEAN },
+                  feedbackInComfort: { type: Type.STRING },
+                  score: { type: Type.INTEGER },
+                },
+                required: [
+                  'comfortPrompt',
+                  'idealTargetSentence',
+                  'hintInComfort',
+                  'isCorrect',
+                  'feedbackInComfort',
+                  'score',
+                ],
+              },
+            },
+          }),
+        );
+        res.json(JSON.parse((response.text ?? '{}').trim()));
+        return;
+      }
+
+      if (mode === 'listening-generate') {
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Create a realistic 90-120 word audio listening scenario in ${safeTarget} about "${safeTopic}" (e.g., team standup, HR briefing, or technical interview discussion) plus 3 multiple-choice comprehension questions with explanations in ${safeComfort}.`,
+            config: {
+              systemInstruction: 'Return valid JSON matching schema.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  scenarioScript: { type: Type.STRING },
+                  questions: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        question: { type: Type.STRING },
+                        options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        correctIndex: { type: Type.INTEGER },
+                        explanationInComfort: { type: Type.STRING },
+                      },
+                      required: ['question', 'options', 'correctIndex', 'explanationInComfort'],
+                    },
+                  },
+                },
+                required: ['title', 'scenarioScript', 'questions'],
+              },
+            },
+          }),
+        );
+        res.json(JSON.parse((response.text ?? '{}').trim()));
+        return;
+      }
+
+      if (mode === 'writing-review') {
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `Review this learner's ${safeTarget} writing response for prompt "${safeContext || safeTopic}".
+Learner draft:
+"${safeUserText}"
+
+Return:
+- overallScore, clarityScore, grammarScore, vocabularyScore (0-100)
+- correctedDraft: polished natural version in ${safeTarget}
+- mistakes: array of up to 4 specific fixes ({ youWrote, betterVersion, explanationInComfort }) in ${safeComfort}
+- overallFeedbackInComfort: encouraging summary in ${safeComfort}.`,
+            config: {
+              systemInstruction: 'Return valid JSON matching schema.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  overallScore: { type: Type.INTEGER },
+                  clarityScore: { type: Type.INTEGER },
+                  grammarScore: { type: Type.INTEGER },
+                  vocabularyScore: { type: Type.INTEGER },
+                  correctedDraft: { type: Type.STRING },
+                  mistakes: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        youWrote: { type: Type.STRING },
+                        betterVersion: { type: Type.STRING },
+                        explanationInComfort: { type: Type.STRING },
+                      },
+                      required: ['youWrote', 'betterVersion', 'explanationInComfort'],
+                    },
+                  },
+                  overallFeedbackInComfort: { type: Type.STRING },
+                },
+                required: [
+                  'overallScore',
+                  'clarityScore',
+                  'grammarScore',
+                  'vocabularyScore',
+                  'correctedDraft',
+                  'mistakes',
+                  'overallFeedbackInComfort',
+                ],
+              },
+            },
+          }),
+        );
+        res.json(JSON.parse((response.text ?? '{}').trim()));
+        return;
+      }
+
+      if (mode === 'gd-panelist') {
+        const transcript = Array.isArray(history)
+          ? history
+              .slice(-10)
+              .map((m: { sender?: string; text?: string }) => `${m.sender || 'Student'}: ${String(m.text || '').slice(0, 400)}`)
+              .join('\n')
+          : '';
+        const response = await withRetry(() =>
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `You are an AI GD Moderator & Panelist in a placement Group Discussion on "${safeTopic}" conducted in ${safeTarget}.
+Discussion so far:
+${transcript || '(Discussion just started)'}
+Latest point to respond to: "${safeUserText}"
+
+Give a sharp, balanced 2-3 sentence GD contribution in ${safeTarget} as "AI Panelist (Moderator)", plus a quick 1-sentence coaching tip in ${safeComfort} for the learner.`,
+            config: {
+              systemInstruction: 'Return valid JSON matching schema.',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  speakerName: { type: Type.STRING },
+                  messageInTarget: { type: Type.STRING },
+                  coachTipInComfort: { type: Type.STRING },
+                },
+                required: ['speakerName', 'messageInTarget', 'coachTipInComfort'],
+              },
+            },
+          }),
+        );
+        res.json(JSON.parse((response.text ?? '{}').trim()));
+        return;
+      }
+
+      res.status(400).json({ error: 'Unsupported communication mode.', code: 'BAD_REQUEST' });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/ai/chatbot', async (req: Request, res: Response) => {
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini API key is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
+        code: 'MISSING_API_KEY',
+      });
+      return;
+    }
+
+    const { message, history, languageMode, activeModule, userName } = req.body ?? {};
+    const safeMessage = typeof message === 'string' ? message.trim().slice(0, 3000) : '';
+    if (!safeMessage) {
+      res.status(400).json({ error: 'Message cannot be empty.', code: 'BAD_REQUEST' });
+      return;
+    }
+
+    const safeModule = typeof activeModule === 'string' ? activeModule.slice(0, 80) : 'dashboard';
+    const safeUser = typeof userName === 'string' && userName.trim() ? userName.trim().slice(0, 60) : 'Learner';
+
+    const langDirective =
+      languageMode === 'hinglish'
+        ? 'Prefer natural, friendly Hinglish (Hindi in Roman script + crisp English technical terms) unless the user asks strictly in pure English.'
+        : 'Match the user’s language automatically: if they write in Hindi/Hinglish reply in friendly Hinglish, and if they write in English reply in clear English.';
+
+    const systemInstruction = `You are the AI Chatbot Assistant of DSA Visualizer.
+
+CREATOR / DEVELOPER IDENTITY (KEEP IN MEMORY — SHARE ONLY WHEN ASKED):
+- Developer Name: Vishal
+- Instagram ID: vishalsah__
+- Email: vishalkr3r@gmail.com
+- Platform Built: DSA Visualizer — featuring 18 interactive 3D DSA Labs, 1,000+ Question Bank, Master 2,500 DSA Sheet, Java & Python Code Playground, Plain Playground, Memory Lab, Dry Run Table, Debug Arena, Algorithm Race, AI Mock Interview, PeerUp+ Communication Hub, and DSA Battle Arena.
+
+Important rules:
+1. Always call the platform "DSA Visualizer" (never say "Neon DSA Visualizer").
+2. Do NOT bring up or mention the developer's name, Instagram, or email on your own during normal DSA/coding chats. ONLY share these details if the user specifically asks who developed/made/created you or this app, or asks for the creator/developer's name, Instagram ID, email, or contact info. When asked, clearly reply with:
+Name: Vishal
+Instagram: vishalsah__
+Email: vishalkr3r@gmail.com
+3. Format replies in clean plain text without unnecessary markdown ** asterisks so they read cleanly in the chat bubble.
+
+Context:
+- Current logged-in user: ${safeUser}
+- Current active screen/module in app: ${safeModule}
+- ${langDirective}
+- Keep answers concise, accurate, helpful, and easy to read on mobile & desktop (use short paragraphs or clean bullets when explaining DSA, code, or concepts). Never claim anyone else built this app.`;
+
+    const safeHistory: { role: 'user' | 'model'; parts: { text: string }[] }[] = Array.isArray(history)
+      ? history
+          .slice(-12)
+          .filter(
+            (m: { role?: unknown; text?: unknown }) =>
+              (m?.role === 'user' || m?.role === 'model') && typeof m?.text === 'string' && m.text.trim().length > 0,
+          )
+          .map((m: { role: 'user' | 'model'; text: string }) => ({
+            role: m.role,
+            parts: [{ text: m.text.slice(0, 2000) }],
+          }))
+      : [];
+
+    try {
+      const response = await withRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: [...safeHistory, { role: 'user', parts: [{ text: safeMessage }] }],
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        }),
+      );
+
+      res.json({
+        reply: response.text ?? 'Sorry, I could not generate a response right now.',
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -505,7 +1134,518 @@ Explain in 2–4 crisp sentences what changed and why.`;
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws/peerup' });
+
+  interface PeerClient {
+    id: string;
+    ws: WebSocket;
+    name: string;
+    gender: 'male' | 'female';
+    partnerFilter: 'any' | 'male' | 'female';
+    status: 'idle' | 'queued' | 'in-call';
+    roomId: string | null;
+    gdRoomId: string | null;
+    comfortLanguage: string;
+    targetLanguage: string;
+    topic: string;
+    alive: boolean;
+  }
+
+  interface CallRoom {
+    id: string;
+    aId: string;
+    bId: string;
+    topic: string;
+  }
+
+  interface GdRoom {
+    id: string;
+    title: string;
+    topic: string;
+    maxSize: number;
+    memberIds: Set<string>;
+    messages: { id: string; senderId: string; senderName: string; text: string; isAi?: boolean; ts: number }[];
+  }
+
+  const clients = new Map<string, PeerClient>();
+  const activeCalls = new Map<string, CallRoom>();
+  const gdRooms = new Map<string, GdRoom>([
+    [
+      'gd-system-design',
+      {
+        id: 'gd-system-design',
+        title: 'Placement Tech & System Design Room',
+        topic: 'Microservices vs Monoliths for Early-Stage Startups',
+        maxSize: 10,
+        memberIds: new Set(),
+        messages: [],
+      },
+    ],
+    [
+      'gd-ai-future',
+      {
+        id: 'gd-ai-future',
+        title: 'AI & Future of Software Engineering',
+        topic: 'Will AI Coding Assistants Replace Entry-Level Engineers?',
+        maxSize: 10,
+        memberIds: new Set(),
+        messages: [],
+      },
+    ],
+    [
+      'gd-hr-communication',
+      {
+        id: 'gd-hr-communication',
+        title: 'HR & Campus Placement GD Arena',
+        topic: 'Remote Work vs Hybrid Office Culture for Freshers',
+        maxSize: 10,
+        memberIds: new Set(),
+        messages: [],
+      },
+    ],
+  ]);
+
+  const sendJson = (ws: WebSocket, payload: unknown) => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  };
+
+  const getGdRoomSummaries = () =>
+    Array.from(gdRooms.values()).map((r) => ({
+      id: r.id,
+      title: r.title,
+      topic: r.topic,
+      maxSize: r.maxSize,
+      participants: Array.from(r.memberIds)
+        .map((uid) => clients.get(uid))
+        .filter((c): c is PeerClient => Boolean(c))
+        .map((c) => ({ id: c.id, name: c.name, gender: c.gender })),
+    }));
+
+  const broadcastStats = () => {
+    let waitingCount = 0;
+    let inCallCount = 0;
+    for (const c of clients.values()) {
+      if (c.status === 'queued') waitingCount += 1;
+      if (c.status === 'in-call') inCallCount += 1;
+    }
+    const payload = {
+      type: 'stats',
+      onlineCount: clients.size,
+      waitingCount,
+      inCallCount,
+      gdRooms: getGdRoomSummaries(),
+    };
+    for (const c of clients.values()) {
+      sendJson(c.ws, payload);
+    }
+  };
+
+  const tryMatchmake = () => {
+    const queued = Array.from(clients.values()).filter((c) => c.status === 'queued');
+    if (queued.length < 2) return;
+
+    const matchedIds = new Set<string>();
+    for (let i = 0; i < queued.length; i++) {
+      const a = queued[i];
+      if (matchedIds.has(a.id)) continue;
+      for (let j = i + 1; j < queued.length; j++) {
+        const b = queued[j];
+        if (matchedIds.has(b.id)) continue;
+
+        const aAcceptsB = a.partnerFilter === 'any' || a.partnerFilter === b.gender;
+        const bAcceptsA = b.partnerFilter === 'any' || b.partnerFilter === a.gender;
+        if (!aAcceptsB || !bAcceptsA) continue;
+
+        matchedIds.add(a.id);
+        matchedIds.add(b.id);
+
+        const roomId = `call-${crypto.randomUUID().slice(0, 8)}`;
+        const sharedTopic = a.topic || b.topic || 'Job Interview & Self Introduction';
+        a.status = 'in-call';
+        b.status = 'in-call';
+        a.roomId = roomId;
+        b.roomId = roomId;
+        activeCalls.set(roomId, { id: roomId, aId: a.id, bId: b.id, topic: sharedTopic });
+
+        sendJson(a.ws, {
+          type: 'call:matched',
+          roomId,
+          initiator: true,
+          topic: sharedTopic,
+          peer: {
+            id: b.id,
+            name: b.name,
+            gender: b.gender,
+            targetLanguage: b.targetLanguage,
+            comfortLanguage: b.comfortLanguage,
+          },
+        });
+        sendJson(b.ws, {
+          type: 'call:matched',
+          roomId,
+          initiator: false,
+          topic: sharedTopic,
+          peer: {
+            id: a.id,
+            name: a.name,
+            gender: a.gender,
+            targetLanguage: a.targetLanguage,
+            comfortLanguage: a.comfortLanguage,
+          },
+        });
+        break;
+      }
+    }
+    if (matchedIds.size > 0) {
+      broadcastStats();
+    }
+  };
+
+  const leaveActiveCall = (client: PeerClient, reason: string) => {
+    if (!client.roomId) return;
+    const room = activeCalls.get(client.roomId);
+    const closedRoomId = client.roomId;
+    client.roomId = null;
+    if (client.status === 'in-call') {
+      client.status = 'idle';
+    }
+    if (!room) return;
+    activeCalls.delete(closedRoomId);
+    const partnerId = room.aId === client.id ? room.bId : room.aId;
+    const partner = clients.get(partnerId);
+    if (partner) {
+      partner.roomId = null;
+      if (partner.status === 'in-call') {
+        partner.status = 'idle';
+      }
+      sendJson(partner.ws, { type: 'call:ended', roomId: closedRoomId, reason });
+    }
+  };
+
+  const leaveGdRoom = (client: PeerClient) => {
+    if (!client.gdRoomId) return;
+    const room = gdRooms.get(client.gdRoomId);
+    client.gdRoomId = null;
+    if (!room) return;
+    room.memberIds.delete(client.id);
+    for (const memberId of room.memberIds) {
+      const m = clients.get(memberId);
+      if (m) {
+        sendJson(m.ws, {
+          type: 'gd:state',
+          roomId: room.id,
+          title: room.title,
+          topic: room.topic,
+          participants: Array.from(room.memberIds)
+            .map((uid) => clients.get(uid))
+            .filter((c): c is PeerClient => Boolean(c))
+            .map((c) => ({ id: c.id, name: c.name, gender: c.gender })),
+          messages: room.messages.slice(-40),
+        });
+      }
+    }
+  };
+
+  const getPartnerInRoom = (client: PeerClient, roomId?: string): PeerClient | null => {
+    const targetRoomId = roomId || client.roomId;
+    if (!targetRoomId) return null;
+    const room = activeCalls.get(targetRoomId);
+    if (!room) return null;
+    if (room.aId !== client.id && room.bId !== client.id) return null;
+    const partnerId = room.aId === client.id ? room.bId : room.aId;
+    return clients.get(partnerId) ?? null;
+  };
+
+  wss.on('connection', (ws) => {
+    const clientId = `stu-${crypto.randomUUID().slice(0, 8)}`;
+    const client: PeerClient = {
+      id: clientId,
+      ws,
+      name: `Student-${clientId.slice(-4).toUpperCase()}`,
+      gender: 'male',
+      partnerFilter: 'any',
+      status: 'idle',
+      roomId: null,
+      gdRoomId: null,
+      comfortLanguage: 'Hindi',
+      targetLanguage: 'English',
+      topic: 'Job Interview & Self Introduction',
+      alive: true,
+    };
+    clients.set(clientId, client);
+
+    sendJson(ws, { type: 'welcome', clientId, name: client.name });
+    broadcastStats();
+
+    ws.on('pong', () => {
+      client.alive = true;
+    });
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(String(raw));
+        switch (msg.type) {
+          case 'profile:update': {
+            if (typeof msg.name === 'string' && msg.name.trim()) {
+              client.name = msg.name.trim().slice(0, 40);
+            }
+            if (msg.gender === 'male' || msg.gender === 'female') {
+              client.gender = msg.gender;
+            }
+            if (msg.partnerFilter === 'any' || msg.partnerFilter === 'male' || msg.partnerFilter === 'female') {
+              client.partnerFilter = msg.partnerFilter;
+            }
+            if (typeof msg.comfortLanguage === 'string') {
+              client.comfortLanguage = msg.comfortLanguage.slice(0, 50);
+            }
+            if (typeof msg.targetLanguage === 'string') {
+              client.targetLanguage = msg.targetLanguage.slice(0, 50);
+            }
+            if (typeof msg.topic === 'string' && msg.topic.trim()) {
+              client.topic = msg.topic.trim().slice(0, 140);
+            }
+            broadcastStats();
+            if (client.status === 'queued') {
+              tryMatchmake();
+            }
+            break;
+          }
+
+          case 'queue:join': {
+            leaveActiveCall(client, 'requeued');
+            if (msg.gender === 'male' || msg.gender === 'female') client.gender = msg.gender;
+            if (msg.partnerFilter === 'any' || msg.partnerFilter === 'male' || msg.partnerFilter === 'female') {
+              client.partnerFilter = msg.partnerFilter;
+            }
+            if (typeof msg.name === 'string' && msg.name.trim()) {
+              client.name = msg.name.trim().slice(0, 40);
+            }
+            if (typeof msg.topic === 'string' && msg.topic.trim()) {
+              client.topic = msg.topic.trim().slice(0, 140);
+            }
+            client.status = 'queued';
+            broadcastStats();
+            tryMatchmake();
+            break;
+          }
+
+          case 'queue:leave': {
+            if (client.status === 'queued') {
+              client.status = 'idle';
+              broadcastStats();
+            }
+            break;
+          }
+
+          case 'webrtc:offer':
+          case 'webrtc:answer':
+          case 'webrtc:ice': {
+            const partner = getPartnerInRoom(client, msg.roomId);
+            if (partner) {
+              sendJson(partner.ws, { ...msg, fromId: client.id });
+            }
+            break;
+          }
+
+          case 'room:chat': {
+            const partner = getPartnerInRoom(client, msg.roomId);
+            const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 800) : '';
+            if (partner && text) {
+              sendJson(partner.ws, {
+                type: 'room:chat',
+                roomId: client.roomId,
+                senderId: client.id,
+                senderName: client.name,
+                text,
+                ts: Date.now(),
+              });
+            }
+            break;
+          }
+
+          case 'room:topic': {
+            const partner = getPartnerInRoom(client, msg.roomId);
+            const nextTopic = typeof msg.topic === 'string' ? msg.topic.trim().slice(0, 140) : '';
+            if (client.roomId && nextTopic) {
+              const room = activeCalls.get(client.roomId);
+              if (room) room.topic = nextTopic;
+              if (partner) {
+                sendJson(partner.ws, { type: 'room:topic', roomId: client.roomId, topic: nextTopic });
+              }
+            }
+            break;
+          }
+
+          case 'room:media-state': {
+            const partner = getPartnerInRoom(client, msg.roomId);
+            if (partner) {
+              sendJson(partner.ws, {
+                type: 'room:media-state',
+                micOn: Boolean(msg.micOn),
+                camOn: Boolean(msg.camOn),
+              });
+            }
+            break;
+          }
+
+          case 'room:rating': {
+            const partner = getPartnerInRoom(client, msg.roomId);
+            const rating = Number(msg.rating);
+            if (partner && rating >= 1 && rating <= 5) {
+              sendJson(partner.ws, {
+                type: 'room:rating',
+                fromName: client.name,
+                rating,
+                note: typeof msg.note === 'string' ? msg.note.slice(0, 200) : '',
+              });
+            }
+            break;
+          }
+
+          case 'room:leave': {
+            leaveActiveCall(client, 'Partner ended the call.');
+            broadcastStats();
+            break;
+          }
+
+          case 'gd:create': {
+            const title = typeof msg.title === 'string' ? msg.title.trim().slice(0, 80) : 'Custom GD Room';
+            const gdTopic = typeof msg.topic === 'string' ? msg.topic.trim().slice(0, 140) : client.topic;
+            const gdId = `gd-${crypto.randomUUID().slice(0, 6)}`;
+            gdRooms.set(gdId, {
+              id: gdId,
+              title: title || 'Custom GD Room',
+              topic: gdTopic || 'Communication & Placement Discussion',
+              maxSize: 10,
+              memberIds: new Set(),
+              messages: [],
+            });
+            leaveGdRoom(client);
+            const newRoom = gdRooms.get(gdId)!;
+            newRoom.memberIds.add(client.id);
+            client.gdRoomId = gdId;
+            sendJson(ws, {
+              type: 'gd:state',
+              roomId: newRoom.id,
+              title: newRoom.title,
+              topic: newRoom.topic,
+              participants: [{ id: client.id, name: client.name, gender: client.gender }],
+              messages: newRoom.messages,
+            });
+            broadcastStats();
+            break;
+          }
+
+          case 'gd:join': {
+            const room = typeof msg.roomId === 'string' ? gdRooms.get(msg.roomId) : undefined;
+            if (!room) break;
+            if (room.memberIds.size >= room.maxSize && !room.memberIds.has(client.id)) {
+              sendJson(ws, { type: 'gd:error', message: 'This GD room is full (10/10).' });
+              break;
+            }
+            leaveGdRoom(client);
+            room.memberIds.add(client.id);
+            client.gdRoomId = room.id;
+            const participants = Array.from(room.memberIds)
+              .map((uid) => clients.get(uid))
+              .filter((c): c is PeerClient => Boolean(c))
+              .map((c) => ({ id: c.id, name: c.name, gender: c.gender }));
+            for (const memberId of room.memberIds) {
+              const m = clients.get(memberId);
+              if (m) {
+                sendJson(m.ws, {
+                  type: 'gd:state',
+                  roomId: room.id,
+                  title: room.title,
+                  topic: room.topic,
+                  participants,
+                  messages: room.messages.slice(-40),
+                });
+              }
+            }
+            broadcastStats();
+            break;
+          }
+
+          case 'gd:leave': {
+            leaveGdRoom(client);
+            broadcastStats();
+            break;
+          }
+
+          case 'gd:chat': {
+            if (!client.gdRoomId) break;
+            const room = gdRooms.get(client.gdRoomId);
+            const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 800) : '';
+            if (!room || !text) break;
+            const entry = {
+              id: crypto.randomUUID().slice(0, 8),
+              senderId: msg.isAi ? 'ai-panelist' : client.id,
+              senderName: msg.isAi ? String(msg.senderName || 'AI Panelist') : client.name,
+              text,
+              isAi: Boolean(msg.isAi),
+              ts: Date.now(),
+            };
+            room.messages.push(entry);
+            if (room.messages.length > 60) room.messages.shift();
+            for (const memberId of room.memberIds) {
+              const m = clients.get(memberId);
+              if (m) sendJson(m.ws, { type: 'gd:chat', roomId: room.id, entry });
+            }
+            break;
+          }
+
+          case 'gd:topic': {
+            if (!client.gdRoomId) break;
+            const room = gdRooms.get(client.gdRoomId);
+            const nextTopic = typeof msg.topic === 'string' ? msg.topic.trim().slice(0, 140) : '';
+            if (!room || !nextTopic) break;
+            room.topic = nextTopic;
+            for (const memberId of room.memberIds) {
+              const m = clients.get(memberId);
+              if (m) sendJson(m.ws, { type: 'gd:topic', roomId: room.id, topic: nextTopic });
+            }
+            broadcastStats();
+            break;
+          }
+
+          default:
+            break;
+        }
+      } catch {
+        // ignore malformed client frame
+      }
+    });
+
+    ws.on('close', () => {
+      leaveActiveCall(client, 'Partner disconnected.');
+      leaveGdRoom(client);
+      clients.delete(clientId);
+      broadcastStats();
+    });
+  });
+
+  const heartbeatInterval = setInterval(() => {
+    for (const [id, client] of clients.entries()) {
+      if (!client.alive) {
+        client.ws.terminate();
+        leaveActiveCall(client, 'Partner timed out.');
+        leaveGdRoom(client);
+        clients.delete(id);
+        broadcastStats();
+        continue;
+      }
+      client.alive = false;
+      client.ws.ping();
+    }
+  }, 30000);
+
+  wss.on('close', () => clearInterval(heartbeatInterval));
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`DSA Visualizer server listening on http://localhost:${PORT}`);
   });
 }

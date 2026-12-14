@@ -50,6 +50,14 @@ export function buildSortingSteps(
       return buildInsertionSortSteps(initial);
     case 'merge':
       return buildMergeSortSteps(initial);
+    case 'quick':
+      return buildQuickSortSteps(initial);
+    case 'heap':
+      return buildHeapSortSteps(initial);
+    case 'counting':
+      return buildCountingSortSteps(initial);
+    case 'radix':
+      return buildRadixSortSteps(initial);
   }
 }
 
@@ -583,5 +591,470 @@ function buildMergeSortSteps(initial: { id: string; value: number }[]): Algorith
     tone: 'found',
   });
 
+  return steps;
+}
+
+function buildQuickSortSteps(initial: { id: string; value: number }[]): AlgorithmStep<SortingStepState>[] {
+  const arr = initial.map((x) => ({ ...x }));
+  const n = arr.length;
+  const steps: AlgorithmStep<SortingStepState>[] = [];
+  const sorted = new Set<number>();
+  let comparisons = 0;
+  let swaps = 0;
+  let stepId = 0;
+
+  function quickSort(lo: number, hi: number) {
+    if (lo > hi) return;
+    if (lo === hi) {
+      sorted.add(lo);
+      return;
+    }
+
+    const pivot = arr[hi].value;
+    let i = lo - 1;
+    steps.push({
+      id: stepId++,
+      description: `Partition [${lo}..${hi}] around pivot arr[${hi}] = ${pivot}.`,
+      state: {
+        items: arr.map((x) => ({ ...x })),
+        comparing: [hi],
+        swapping: [],
+        sorted: Array.from(sorted),
+        activeRange: [lo, hi],
+        writingIndex: null,
+        comparisons,
+        swaps,
+        pivotIndex: hi,
+      },
+      activeLineJava: 3,
+      activeLinePython: 3,
+      stateSummary: summarize(arr, comparisons, swaps),
+      tone: 'active',
+      variables: { lo, hi, pivot },
+    });
+
+    for (let j = lo; j < hi; j++) {
+      comparisons += 1;
+      steps.push({
+        id: stepId++,
+        description: `Compare arr[${j}] (${arr[j].value}) <= pivot (${pivot}).`,
+        state: {
+          items: arr.map((x) => ({ ...x })),
+          comparing: [j, hi],
+          swapping: [],
+          sorted: Array.from(sorted),
+          activeRange: [lo, hi],
+          writingIndex: null,
+          comparisons,
+          swaps,
+          pivotIndex: hi,
+        },
+        activeLineJava: 5,
+        activeLinePython: 5,
+        stateSummary: summarize(arr, comparisons, swaps),
+        tone: 'compare',
+        variables: { lo, hi, pivot, i, j },
+      });
+
+      if (arr[j].value <= pivot) {
+        i += 1;
+        if (i !== j) {
+          swaps += 1;
+          const tmp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = tmp;
+          steps.push({
+            id: stepId++,
+            description: `Swap arr[${i}] and arr[${j}] to move ${arr[i].value} <= ${pivot} left.`,
+            state: {
+              items: arr.map((x) => ({ ...x })),
+              comparing: [],
+              swapping: [i, j],
+              sorted: Array.from(sorted),
+              activeRange: [lo, hi],
+              writingIndex: null,
+              comparisons,
+              swaps,
+              pivotIndex: hi,
+            },
+            activeLineJava: 5,
+            activeLinePython: 5,
+            stateSummary: summarize(arr, comparisons, swaps),
+            tone: 'swap',
+            variables: { i, j, pivot },
+          });
+        }
+      }
+    }
+
+    const pIdx = i + 1;
+    if (pIdx !== hi) {
+      swaps += 1;
+      const tmp = arr[pIdx];
+      arr[pIdx] = arr[hi];
+      arr[hi] = tmp;
+    }
+    sorted.add(pIdx);
+    steps.push({
+      id: stepId++,
+      description: `Place pivot ${pivot} into its final sorted index ${pIdx}.`,
+      state: {
+        items: arr.map((x) => ({ ...x })),
+        comparing: [],
+        swapping: pIdx !== hi ? [pIdx, hi] : [],
+        sorted: Array.from(sorted),
+        activeRange: [lo, hi],
+        writingIndex: pIdx,
+        comparisons,
+        swaps,
+        pivotIndex: pIdx,
+      },
+      activeLineJava: 7,
+      activeLinePython: 6,
+      stateSummary: summarize(arr, comparisons, swaps),
+      tone: 'insert',
+      variables: { pivotIndex: pIdx, pivot },
+    });
+
+    quickSort(lo, pIdx - 1);
+    quickSort(pIdx + 1, hi);
+  }
+
+  quickSort(0, n - 1);
+  steps.push({
+    id: stepId++,
+    description: `Quick Sort complete! Sorted in ${comparisons} comparisons and ${swaps} swaps.`,
+    state: {
+      items: arr.map((x) => ({ ...x })),
+      comparing: [],
+      swapping: [],
+      sorted: Array.from({ length: n }, (_, k) => k),
+      activeRange: null,
+      writingIndex: null,
+      comparisons,
+      swaps,
+      pivotIndex: null,
+    },
+    activeLineJava: 8,
+    activeLinePython: 7,
+    stateSummary: summarize(arr, comparisons, swaps),
+    tone: 'found',
+  });
+  return steps;
+}
+
+function buildHeapSortSteps(initial: { id: string; value: number }[]): AlgorithmStep<SortingStepState>[] {
+  const arr = initial.map((x) => ({ ...x }));
+  const n = arr.length;
+  const steps: AlgorithmStep<SortingStepState>[] = [];
+  const sorted: number[] = [];
+  let comparisons = 0;
+  let swaps = 0;
+  let stepId = 0;
+
+  function heapify(size: number, root: number) {
+    let largest = root;
+    const left = 2 * root + 1;
+    const right = 2 * root + 2;
+
+    if (left < size) {
+      comparisons += 1;
+      steps.push({
+        id: stepId++,
+        description: `Heapify[${root}]: compare parent ${arr[largest].value} vs left child ${arr[left].value}.`,
+        state: {
+          items: arr.map((x) => ({ ...x })),
+          comparing: [largest, left],
+          swapping: [],
+          sorted: [...sorted],
+          activeRange: [0, size - 1],
+          writingIndex: null,
+          comparisons,
+          swaps,
+        },
+        activeLineJava: 3,
+        activeLinePython: 3,
+        stateSummary: summarize(arr, comparisons, swaps),
+        tone: 'compare',
+      });
+      if (arr[left].value > arr[largest].value) largest = left;
+    }
+
+    if (right < size) {
+      comparisons += 1;
+      steps.push({
+        id: stepId++,
+        description: `Heapify[${root}]: compare current max ${arr[largest].value} vs right child ${arr[right].value}.`,
+        state: {
+          items: arr.map((x) => ({ ...x })),
+          comparing: [largest, right],
+          swapping: [],
+          sorted: [...sorted],
+          activeRange: [0, size - 1],
+          writingIndex: null,
+          comparisons,
+          swaps,
+        },
+        activeLineJava: 3,
+        activeLinePython: 3,
+        stateSummary: summarize(arr, comparisons, swaps),
+        tone: 'compare',
+      });
+      if (arr[right].value > arr[largest].value) largest = right;
+    }
+
+    if (largest !== root) {
+      swaps += 1;
+      const tmp = arr[root];
+      arr[root] = arr[largest];
+      arr[largest] = tmp;
+      steps.push({
+        id: stepId++,
+        description: `Sift down: swap arr[${root}] (${arr[largest].value}) and arr[${largest}] (${arr[root].value}).`,
+        state: {
+          items: arr.map((x) => ({ ...x })),
+          comparing: [],
+          swapping: [root, largest],
+          sorted: [...sorted],
+          activeRange: [0, size - 1],
+          writingIndex: null,
+          comparisons,
+          swaps,
+        },
+        activeLineJava: 6,
+        activeLinePython: 6,
+        stateSummary: summarize(arr, comparisons, swaps),
+        tone: 'swap',
+      });
+      heapify(size, largest);
+    }
+  }
+
+  for (let i = Math.floor(n / 2) - 1; i >= 0; i--) {
+    heapify(n, i);
+  }
+
+  for (let i = n - 1; i > 0; i--) {
+    swaps += 1;
+    const tmp = arr[0];
+    arr[0] = arr[i];
+    arr[i] = tmp;
+    sorted.push(i);
+    steps.push({
+      id: stepId++,
+      description: `Extract max ${arr[i].value} from heap root into sorted index ${i}.`,
+      state: {
+        items: arr.map((x) => ({ ...x })),
+        comparing: [],
+        swapping: [0, i],
+        sorted: [...sorted],
+        activeRange: [0, i - 1],
+        writingIndex: i,
+        comparisons,
+        swaps,
+      },
+      activeLineJava: 5,
+      activeLinePython: 5,
+      stateSummary: summarize(arr, comparisons, swaps),
+      tone: 'insert',
+    });
+    heapify(i, 0);
+  }
+
+  steps.push({
+    id: stepId++,
+    description: `Heap Sort complete! Sorted in ${comparisons} comparisons and ${swaps} swaps.`,
+    state: {
+      items: arr.map((x) => ({ ...x })),
+      comparing: [],
+      swapping: [],
+      sorted: Array.from({ length: n }, (_, k) => k),
+      activeRange: null,
+      writingIndex: null,
+      comparisons,
+      swaps,
+    },
+    activeLineJava: 8,
+    activeLinePython: 6,
+    stateSummary: summarize(arr, comparisons, swaps),
+    tone: 'found',
+  });
+  return steps;
+}
+
+function buildCountingSortSteps(initial: { id: string; value: number }[]): AlgorithmStep<SortingStepState>[] {
+  const arr = initial.map((x) => ({ ...x }));
+  const n = arr.length;
+  const steps: AlgorithmStep<SortingStepState>[] = [];
+  const minVal = Math.min(...arr.map((x) => x.value));
+  const maxVal = Math.max(...arr.map((x) => x.value));
+  const range = Math.max(1, maxVal - minVal + 1);
+  const counts = new Array(range).fill(0);
+  let swaps = 0;
+  let stepId = 0;
+
+  for (let i = 0; i < n; i++) {
+    counts[arr[i].value - minVal] += 1;
+    steps.push({
+      id: stepId++,
+      description: `Count frequency of ${arr[i].value} -> count[${arr[i].value}] = ${counts[arr[i].value - minVal]}.`,
+      state: {
+        items: arr.map((x) => ({ ...x })),
+        comparing: [i],
+        swapping: [],
+        sorted: [],
+        activeRange: [0, i],
+        writingIndex: null,
+        comparisons: 0,
+        swaps,
+      },
+      activeLineJava: 3,
+      activeLinePython: 3,
+      stateSummary: summarize(arr, 0, swaps),
+      tone: 'compare',
+      variables: { value: arr[i].value, frequency: counts[arr[i].value - minVal] },
+    });
+  }
+
+  let writeIdx = 0;
+  const sortedIndices: number[] = [];
+  for (let bucket = 0; bucket < range; bucket++) {
+    let freq = counts[bucket];
+    const val = bucket + minVal;
+    while (freq > 0) {
+      swaps += 1;
+      arr[writeIdx] = { id: nextSortId(), value: val };
+      sortedIndices.push(writeIdx);
+      steps.push({
+        id: stepId++,
+        description: `Emit counted value ${val} into sorted slot [${writeIdx}].`,
+        state: {
+          items: arr.map((x) => ({ ...x })),
+          comparing: [],
+          swapping: [],
+          sorted: [...sortedIndices],
+          activeRange: null,
+          writingIndex: writeIdx,
+          comparisons: 0,
+          swaps,
+        },
+        activeLineJava: 6,
+        activeLinePython: 6,
+        stateSummary: summarize(arr, 0, swaps),
+        tone: 'insert',
+        variables: { val, writeIdx, remaining: freq - 1 },
+      });
+      writeIdx += 1;
+      freq -= 1;
+    }
+  }
+
+  steps.push({
+    id: stepId++,
+    description: `Counting Sort complete in O(n + k) with ${swaps} writes and 0 key comparisons!`,
+    state: {
+      items: arr.map((x) => ({ ...x })),
+      comparing: [],
+      swapping: [],
+      sorted: Array.from({ length: n }, (_, k) => k),
+      activeRange: null,
+      writingIndex: null,
+      comparisons: 0,
+      swaps,
+    },
+    activeLineJava: 7,
+    activeLinePython: 6,
+    stateSummary: summarize(arr, 0, swaps),
+    tone: 'found',
+  });
+  return steps;
+}
+
+function buildRadixSortSteps(initial: { id: string; value: number }[]): AlgorithmStep<SortingStepState>[] {
+  // Handle negative numbers gracefully by shifting by minOffset during digit extraction
+  const arr = initial.map((x) => ({ ...x }));
+  const n = arr.length;
+  const minVal = Math.min(...arr.map((x) => x.value));
+  const offset = minVal < 0 ? -minVal : 0;
+  const maxNorm = Math.max(...arr.map((x) => x.value + offset));
+  const steps: AlgorithmStep<SortingStepState>[] = [];
+  let swaps = 0;
+  let stepId = 0;
+
+  for (let exp = 1; Math.floor(maxNorm / exp) > 0 || exp === 1; exp *= 10) {
+    if (exp > 1 && Math.floor(maxNorm / exp) === 0) break;
+    const buckets: { id: string; value: number }[][] = Array.from({ length: 10 }, () => []);
+    for (let i = 0; i < n; i++) {
+      const digit = Math.floor((arr[i].value + offset) / exp) % 10;
+      buckets[digit].push({ ...arr[i] });
+    }
+
+    steps.push({
+      id: stepId++,
+      description: `Radix Pass (exp = ${exp}): bucket elements by ${exp === 1 ? 'ones' : exp === 10 ? 'tens' : `${exp}s`} digit.`,
+      state: {
+        items: arr.map((x) => ({ ...x })),
+        comparing: Array.from({ length: n }, (_, k) => k),
+        swapping: [],
+        sorted: [],
+        activeRange: [0, n - 1],
+        writingIndex: null,
+        comparisons: 0,
+        swaps,
+      },
+      activeLineJava: 3,
+      activeLinePython: 4,
+      stateSummary: summarize(arr, 0, swaps),
+      tone: 'active',
+      variables: { digitPlace: exp },
+    });
+
+    let writeIdx = 0;
+    for (let d = 0; d < 10; d++) {
+      for (const item of buckets[d]) {
+        swaps += 1;
+        arr[writeIdx] = { id: nextSortId(), value: item.value };
+        steps.push({
+          id: stepId++,
+          description: `Collect bucket[${d}] -> write ${item.value} at index ${writeIdx} (exp=${exp}).`,
+          state: {
+            items: arr.map((x) => ({ ...x })),
+            comparing: [],
+            swapping: [],
+            sorted: [],
+            activeRange: null,
+            writingIndex: writeIdx,
+            comparisons: 0,
+            swaps,
+          },
+          activeLineJava: 3,
+          activeLinePython: 4,
+          stateSummary: summarize(arr, 0, swaps),
+          tone: 'insert',
+          variables: { digitPlace: exp, bucket: d, value: item.value },
+        });
+        writeIdx += 1;
+      }
+    }
+  }
+
+  steps.push({
+    id: stepId++,
+    description: `Radix Sort complete! Sorted across all base-10 digit passes with ${swaps} bucket writes.`,
+    state: {
+      items: arr.map((x) => ({ ...x })),
+      comparing: [],
+      swapping: [],
+      sorted: Array.from({ length: n }, (_, k) => k),
+      activeRange: null,
+      writingIndex: null,
+      comparisons: 0,
+      swaps,
+    },
+    activeLineJava: 4,
+    activeLinePython: 5,
+    stateSummary: summarize(arr, 0, swaps),
+    tone: 'found',
+  });
   return steps;
 }

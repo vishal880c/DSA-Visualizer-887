@@ -34,31 +34,13 @@
           "type": "string",
           "enum": ["online", "offline"]
         },
-        "loginCount": {
-          "type": "integer"
-        },
-        "logoutCount": {
-          "type": "integer"
-        },
-        "inspectionCount": {
-          "type": "integer"
-        },
-        "lastLoginAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "lastLogoutAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "loginCount": { "type": "integer" },
+        "logoutCount": { "type": "integer" },
+        "inspectionCount": { "type": "integer" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "lastLogoutAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "uid",
@@ -85,19 +67,9 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "grantedBy": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "grantedBy", "createdAt"]
     },
@@ -112,41 +84,14 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "userEmail": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "displayName": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "eventType": {
-          "type": "string",
-          "enum": ["login", "logout"]
-        },
-        "provider": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "userAgent": {
-          "type": "string",
-          "maxLength": 240
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "eventType": { "type": "string", "enum": ["login", "logout"] },
+        "provider": { "type": "string", "maxLength": 40 },
+        "userAgent": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "uid",
-        "userEmail",
-        "displayName",
-        "eventType",
-        "provider",
-        "userAgent",
-        "createdAt"
-      ]
+      "required": ["uid", "userEmail", "displayName", "eventType", "provider", "userAgent", "createdAt"]
     },
     "InspectionLog": {
       "title": "InspectionLog",
@@ -159,21 +104,15 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "userEmail": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "displayName": {
-          "type": "string",
-          "maxLength": 100
-        },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 100 },
         "moduleId": {
           "type": "string",
           "enum": [
             "dashboard",
             "student-dashboard",
             "arrays",
+            "strings",
             "stack",
             "queue",
             "linked-list",
@@ -182,44 +121,43 @@
             "heap",
             "hashing",
             "trie",
+            "segment-tree",
+            "fenwick-tree",
+            "dsu",
             "sorting",
             "searching",
             "recursion",
             "dp",
             "greedy",
+            "memory-lab",
+            "race-arena",
+            "dry-run",
+            "debug-arena",
+            "puzzle-arena",
             "playground",
+            "plain-playground",
+            "topic-library",
+            "master-2500",
             "placement",
+            "ai-hub",
+            "mock-interview",
+            "communication-hub",
+            "roadmap",
+            "gamification",
+            "battle",
+            "profile",
             "settings"
           ]
         },
-        "action": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "details": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 300
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "uid",
-        "userEmail",
-        "displayName",
-        "moduleId",
-        "action",
-        "details",
-        "createdAt"
-      ]
+      "required": ["uid", "userEmail", "displayName", "moduleId", "action", "details", "createdAt"]
     },
     "StudentProgress": {
       "title": "StudentProgress",
-      "description": "Persistent per-user DSA learning analytics, streak, solved challenges, and MCQ performance.",
+      "description": "Persistent per-user DSA learning analytics, XP, streaks, bookmarks, roadmap, and topic mastery.",
       "type": "object",
       "properties": {
         "uid": {
@@ -244,6 +182,16 @@
         "visitedModules": { "type": "array" },
         "stepsExecuted": { "type": "integer" },
         "topicStatsJson": { "type": "string", "maxLength": 4000 },
+        "xp": { "type": "integer" },
+        "submissionsCount": { "type": "integer" },
+        "debugSolvedIds": { "type": "array" },
+        "puzzlesSolvedIds": { "type": "array" },
+        "mockInterviewsTaken": { "type": "integer" },
+        "battlesPlayed": { "type": "integer" },
+        "battlesWon": { "type": "integer" },
+        "bookmarkedIds": { "type": "array" },
+        "roadmapCompletedIds": { "type": "array" },
+        "dailyGoalTarget": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -276,7 +224,17 @@
         },
         "type": {
           "type": "string",
-          "enum": ["visualizer", "mcq", "challenge", "mock-test", "playground"]
+          "enum": [
+            "visualizer",
+            "mcq",
+            "challenge",
+            "mock-test",
+            "playground",
+            "debug",
+            "puzzle",
+            "interview",
+            "battle"
+          ]
         },
         "topic": { "type": "string", "minLength": 1, "maxLength": 60 },
         "title": { "type": "string", "minLength": 1, "maxLength": 140 },
@@ -284,6 +242,86 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "type", "topic", "title", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII leaderboard projection per verified learner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "problemsSolved": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "badgesCount": { "type": "integer" },
+        "battlesWon": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "xp", "level", "problemsSolved", "streakDays", "badgesCount", "battlesWon", "updatedAt"]
+    },
+    "BattleRoom": {
+      "title": "BattleRoom",
+      "description": "Real-time 2-player PvP DSA coding battle room state.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "problemId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "problemTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hostProgress": { "type": "integer" },
+        "hostScore": { "type": "integer" },
+        "hostSubmitted": { "type": "boolean" },
+        "guestUid": { "type": "string", "maxLength": 128 },
+        "guestName": { "type": "string", "maxLength": 80 },
+        "guestProgress": { "type": "integer" },
+        "guestScore": { "type": "integer" },
+        "guestSubmitted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["waiting", "active", "finished"] },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "winnerName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "problemId",
+        "problemTitle",
+        "hostUid",
+        "hostName",
+        "hostProgress",
+        "hostScore",
+        "hostSubmitted",
+        "guestProgress",
+        "guestScore",
+        "guestSubmitted",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminContent": {
+      "title": "AdminContent",
+      "description": "Admin-managed announcements, custom MCQs, and challenge notes.",
+      "type": "object",
+      "properties": {
+        "contentType": { "type": "string", "enum": ["announcement", "mcq", "challenge"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "published": { "type": "boolean" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contentType", "title", "topic", "difficulty", "body", "published", "authorUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -305,11 +343,23 @@
     },
     "/userProgress/{userId}": {
       "schema": { "$ref": "#/entities/StudentProgress" },
-      "description": "Per-user persistent learning progress, streaks, and topic mastery."
+      "description": "Per-user persistent learning progress, streaks, XP, bookmarks, and topic mastery."
     },
     "/userProgress/{userId}/activities/{activityId}": {
       "schema": { "$ref": "#/entities/StudyActivity" },
       "description": "Per-user recent learning activity timeline."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII ranking projection for XP, solved challenges, streaks, and battle wins."
+    },
+    "/battles/{battleId}": {
+      "schema": { "$ref": "#/entities/BattleRoom" },
+      "description": "Two-player coding battle rooms keyed by roomCode."
+    },
+    "/adminContent/{contentId}": {
+      "schema": { "$ref": "#/entities/AdminContent" },
+      "description": "Admin-managed platform announcements and custom practice items."
     }
   }
 }

@@ -2010,6 +2010,46 @@ export const COMPANY_QUESTIONS: CompanyTrack[] = [
       { title: 'Two Sum Indices', topicId: 'hashing', difficulty: 'Easy', pattern: 'HashMap Complement', frequency: 'Core', challengeId: 'ch-two-sum' },
     ],
   },
+  {
+    company: 'Wipro',
+    focus: 'Arrays, Bitwise/Strings, Recursion & Linked Lists',
+    questions: [
+      { title: 'Maximum Subarray Sum (Kadane)', topicId: 'arrays', difficulty: 'Easy', pattern: 'Linear Prefix Scan', frequency: 'Core', challengeId: 'ch-kadane' },
+      { title: 'Balanced Brackets Validator', topicId: 'stack-queue', difficulty: 'Easy', pattern: 'Stack Matching', frequency: 'Very High', challengeId: 'ch-valid-parens' },
+      { title: 'Binary Search First Occurrence', topicId: 'arrays', difficulty: 'Easy', pattern: 'Sorted Index Search', frequency: 'High', challengeId: 'ch-binary-search' },
+      { title: 'K-th Element From End & Reversal', topicId: 'linked-list', difficulty: 'Easy', pattern: 'Fast/Slow Pointers', frequency: 'High', challengeId: 'ch-kth-from-end' },
+    ],
+  },
+  {
+    company: 'Accenture',
+    focus: 'Problem Solving, HashMaps, Greedy & Core CS',
+    questions: [
+      { title: 'Two Sum Indices', topicId: 'hashing', difficulty: 'Easy', pattern: 'HashMap Lookup', frequency: 'Very High', challengeId: 'ch-two-sum' },
+      { title: 'Activity Selection (Greedy)', topicId: 'dp-greedy', difficulty: 'Easy', pattern: 'Interval Scheduling', frequency: 'High', challengeId: 'ch-activity' },
+      { title: 'Next Greater Element', topicId: 'stack-queue', difficulty: 'Medium', pattern: 'Monotonic Stack', frequency: 'High', challengeId: 'ch-nge' },
+      { title: 'Coin Change Minimum Coins', topicId: 'dp-greedy', difficulty: 'Medium', pattern: '1D Dynamic Programming', frequency: 'High', challengeId: 'ch-coin-change' },
+    ],
+  },
+  {
+    company: 'Cognizant',
+    focus: 'GenC / GenC Next: Strings, Stacks, Trees & SQL',
+    questions: [
+      { title: 'Balanced Brackets Validator', topicId: 'stack-queue', difficulty: 'Easy', pattern: 'LIFO Stack', frequency: 'Core', challengeId: 'ch-valid-parens' },
+      { title: 'K-th Smallest in BST', topicId: 'trees', difficulty: 'Medium', pattern: 'Inorder Traversal', frequency: 'High', challengeId: 'ch-bst-kth' },
+      { title: 'Maximum Subarray Sum (Kadane)', topicId: 'arrays', difficulty: 'Easy', pattern: 'Kadane DP', frequency: 'Core', challengeId: 'ch-kadane' },
+      { title: 'Trie Prefix & Word Search', topicId: 'trie', difficulty: 'Medium', pattern: 'Prefix Trie', frequency: 'High', challengeId: 'ch-trie-prefix' },
+    ],
+  },
+  {
+    company: 'Capgemini',
+    focus: 'Coding + Pseudo-Code, Sorting, Hashing & Trees',
+    questions: [
+      { title: 'Binary Search First Occurrence', topicId: 'arrays', difficulty: 'Easy', pattern: 'Binary Search', frequency: 'Core', challengeId: 'ch-binary-search' },
+      { title: 'Two Sum Indices', topicId: 'hashing', difficulty: 'Easy', pattern: 'Frequency / Index Map', frequency: 'Core', challengeId: 'ch-two-sum' },
+      { title: 'K-th Largest Element (Min-Heap)', topicId: 'heap', difficulty: 'Medium', pattern: 'Priority Queue', frequency: 'High', challengeId: 'ch-kth-largest' },
+      { title: 'K-th Element From End & Reversal', topicId: 'linked-list', difficulty: 'Easy', pattern: 'Pointer Manipulation', frequency: 'High', challengeId: 'ch-kth-from-end' },
+    ],
+  },
 ];
 
 export function getDailyChallenge(dateIso = new Date().toISOString().slice(0, 10)): CodingChallenge {

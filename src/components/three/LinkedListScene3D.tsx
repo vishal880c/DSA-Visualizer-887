@@ -11,6 +11,8 @@ interface LLNodeMeshProps {
   tone: NodeVisualTone;
   pointerTag: string | null;
   hasNext: boolean;
+  hasPrev: boolean;
+  isCircularTail: boolean;
 }
 
 const LLNodeMesh: React.FC<LLNodeMeshProps> = ({
@@ -19,6 +21,8 @@ const LLNodeMesh: React.FC<LLNodeMeshProps> = ({
   tone,
   pointerTag,
   hasNext,
+  hasPrev,
+  isCircularTail,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
 
@@ -37,15 +41,15 @@ const LLNodeMesh: React.FC<LLNodeMeshProps> = ({
 
   const nextLabelTexture = useMemo(
     () =>
-      createLabelTexture(hasNext ? 'NEXT' : 'NULL', {
+      createLabelTexture(hasNext || isCircularTail ? (isCircularTail ? 'HEAD' : 'NEXT') : 'NULL', {
         width: 140,
         height: 140,
         bg: 'rgba(15, 23, 42, 0.92)',
-        border: hasNext ? '#38bdf8' : '#64748b',
-        color: hasNext ? '#67e8f9' : '#94a3b8',
-        fontSize: 34,
+        border: isCircularTail ? '#c084fc' : hasNext ? '#38bdf8' : '#64748b',
+        color: isCircularTail ? '#e9d5ff' : hasNext ? '#67e8f9' : '#94a3b8',
+        fontSize: 32,
       }),
-    [hasNext],
+    [hasNext, isCircularTail],
   );
 
   const pointerTexture = useMemo(() => {
@@ -90,7 +94,7 @@ const LLNodeMesh: React.FC<LLNodeMeshProps> = ({
       <RoundedBox args={[0.52, 0.92, 0.92]} radius={0.07} smoothness={4} position={[0.48, 0, 0]}>
         <meshStandardMaterial
           color="#0f172a"
-          emissive={hasNext ? '#0284c7' : '#334155'}
+          emissive={isCircularTail ? '#9333ea' : hasNext ? '#0284c7' : '#334155'}
           emissiveIntensity={0.35}
           metalness={0.7}
           roughness={0.25}
@@ -115,9 +119,9 @@ const LLNodeMesh: React.FC<LLNodeMeshProps> = ({
         <meshBasicMaterial map={nextLabelTexture} transparent />
       </mesh>
 
-      {/* Pointer Arrow / Connector to Right */}
+      {/* Forward Pointer Arrow */}
       {hasNext && (
-        <group position={[1.18, 0, 0]}>
+        <group position={[1.18, hasPrev ? 0.14 : 0, 0]}>
           <mesh rotation={[0, 0, -Math.PI / 2]}>
             <cylinderGeometry args={[0.04, 0.04, 0.72, 12]} />
             <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={1.1} />
@@ -125,6 +129,20 @@ const LLNodeMesh: React.FC<LLNodeMeshProps> = ({
           <mesh position={[0.38, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
             <coneGeometry args={[0.13, 0.24, 16]} />
             <meshStandardMaterial color="#22d3ee" emissive="#06b6d4" emissiveIntensity={1.4} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Backward PREV Pointer Arrow (Doubly Linked List) */}
+      {hasPrev && (
+        <group position={[-1.08, -0.18, 0]}>
+          <mesh rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.035, 0.035, 0.66, 12]} />
+            <meshStandardMaterial color="#c084fc" emissive="#9333ea" emissiveIntensity={1.0} />
+          </mesh>
+          <mesh position={[-0.36, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <coneGeometry args={[0.11, 0.22, 16]} />
+            <meshStandardMaterial color="#e879f9" emissive="#a855f7" emissiveIntensity={1.25} />
           </mesh>
         </group>
       )}
@@ -142,6 +160,7 @@ const LLNodeMesh: React.FC<LLNodeMeshProps> = ({
 
 export const LinkedListScene3D: React.FC<{ state: LinkedListStepState }> = ({ state }) => {
   const {
+    mode = 'singly',
     nodes,
     headId,
     tailId,
@@ -154,6 +173,7 @@ export const LinkedListScene3D: React.FC<{ state: LinkedListStepState }> = ({ st
 
   const spacing = 2.28;
   const offset = ((nodes.length - 1) * spacing) / 2;
+  const loopWidth = Math.max(spacing, (nodes.length - 1) * spacing);
 
   return (
     <group position={[0, 0.25, 0]}>
@@ -179,9 +199,36 @@ export const LinkedListScene3D: React.FC<{ state: LinkedListStepState }> = ({ st
             tone={tone}
             pointerTag={pointerTag}
             hasNext={Boolean(node.nextId) && idx < nodes.length - 1}
+            hasPrev={mode === 'doubly' && idx > 0}
+            isCircularTail={mode === 'circular' && idx === nodes.length - 1}
           />
         );
       })}
+
+      {/* Circular Linked List Return Link (TAIL -> HEAD) */}
+      {mode === 'circular' && nodes.length > 0 && (
+        <group position={[0, -0.98, 0]}>
+          {/* Horizontal return bar under all nodes */}
+          <mesh>
+            <boxGeometry args={[loopWidth + 0.8, 0.06, 0.06]} />
+            <meshStandardMaterial color="#c084fc" emissive="#9333ea" emissiveIntensity={1.1} />
+          </mesh>
+          {/* Right riser from TAIL */}
+          <mesh position={[(loopWidth + 0.8) / 2, 0.48, 0]}>
+            <boxGeometry args={[0.06, 0.96, 0.06]} />
+            <meshStandardMaterial color="#c084fc" emissive="#9333ea" emissiveIntensity={1.1} />
+          </mesh>
+          {/* Left riser up into HEAD */}
+          <mesh position={[-(loopWidth + 0.8) / 2, 0.42, 0]}>
+            <boxGeometry args={[0.06, 0.84, 0.06]} />
+            <meshStandardMaterial color="#c084fc" emissive="#9333ea" emissiveIntensity={1.1} />
+          </mesh>
+          <mesh position={[-(loopWidth + 0.8) / 2, 0.9, 0]}>
+            <coneGeometry args={[0.13, 0.24, 16]} />
+            <meshStandardMaterial color="#e879f9" emissive="#a855f7" emissiveIntensity={1.4} />
+          </mesh>
+        </group>
+      )}
     </group>
   );
 };

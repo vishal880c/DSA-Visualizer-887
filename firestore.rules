@@ -44,6 +44,12 @@ service cloud.firestore {
       );
     }
 
+    function isValidStringList(arr, maxLen, maxStrLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxStrLen));
+    }
+
     // ---- Validation Blueprints ----
     function isValidUserAccount(data, userId) {
       return data.keys().hasAll([
@@ -107,19 +113,16 @@ service cloud.firestore {
       data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
       data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
       data.moduleId in [
-        'dashboard', 'student-dashboard', 'arrays', 'stack', 'queue', 'linked-list',
-        'trees', 'graphs', 'heap', 'hashing', 'trie', 'sorting', 'searching',
-        'recursion', 'dp', 'greedy', 'playground', 'placement', 'settings'
+        'dashboard', 'student-dashboard', 'arrays', 'strings', 'stack', 'queue', 'linked-list',
+        'trees', 'graphs', 'heap', 'hashing', 'trie', 'segment-tree', 'fenwick-tree', 'dsu',
+        'sorting', 'searching', 'recursion', 'dp', 'greedy',
+        'memory-lab', 'race-arena', 'dry-run', 'debug-arena', 'puzzle-arena',
+        'playground', 'plain-playground', 'topic-library', 'master-2500', 'placement', 'ai-hub', 'mock-interview', 'communication-hub', 'roadmap',
+        'gamification', 'battle', 'profile', 'settings'
       ] &&
       data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
       data.details is string && data.details.size() >= 1 && data.details.size() <= 300 &&
       data.createdAt is timestamp && data.createdAt == request.time;
-    }
-
-    function isValidStringList(arr, maxLen) {
-      return arr is list &&
-        arr.size() <= maxLen &&
-        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
     }
 
     function isValidStudentProgress(data, userId) {
@@ -133,15 +136,18 @@ service cloud.firestore {
         'uid', 'problemsSolved', 'easySolved', 'mediumSolved', 'hardSolved',
         'solvedChallengeIds', 'dailyCompletedDates', 'streakDays', 'lastActiveDate',
         'learningMinutes', 'mcqsAttempted', 'mcqsCorrect', 'mockTestsTaken',
-        'bestMockScore', 'visitedModules', 'stepsExecuted', 'topicStatsJson', 'updatedAt'
+        'bestMockScore', 'visitedModules', 'stepsExecuted', 'topicStatsJson',
+        'xp', 'submissionsCount', 'debugSolvedIds', 'puzzlesSolvedIds',
+        'mockInterviewsTaken', 'battlesPlayed', 'battlesWon',
+        'bookmarkedIds', 'roadmapCompletedIds', 'dailyGoalTarget', 'updatedAt'
       ]) &&
       data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
       data.problemsSolved is int && data.problemsSolved >= 0 && data.problemsSolved <= 5000 &&
       data.easySolved is int && data.easySolved >= 0 && data.easySolved <= 5000 &&
       data.mediumSolved is int && data.mediumSolved >= 0 && data.mediumSolved <= 5000 &&
       data.hardSolved is int && data.hardSolved >= 0 && data.hardSolved <= 5000 &&
-      isValidStringList(data.solvedChallengeIds, 150) &&
-      isValidStringList(data.dailyCompletedDates, 120) &&
+      isValidStringList(data.solvedChallengeIds, 150, 64) &&
+      isValidStringList(data.dailyCompletedDates, 120, 20) &&
       data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650 &&
       data.lastActiveDate is string && data.lastActiveDate.size() <= 20 &&
       data.learningMinutes is int && data.learningMinutes >= 0 && data.learningMinutes <= 1000000 &&
@@ -149,9 +155,19 @@ service cloud.firestore {
       data.mcqsCorrect is int && data.mcqsCorrect >= 0 && data.mcqsCorrect <= 100000 &&
       data.mockTestsTaken is int && data.mockTestsTaken >= 0 && data.mockTestsTaken <= 5000 &&
       data.bestMockScore is int && data.bestMockScore >= 0 && data.bestMockScore <= 100 &&
-      isValidStringList(data.visitedModules, 30) &&
+      isValidStringList(data.visitedModules, 45, 32) &&
       data.stepsExecuted is int && data.stepsExecuted >= 0 && data.stepsExecuted <= 10000000 &&
       data.topicStatsJson is string && data.topicStatsJson.size() <= 4000 &&
+      (!('xp' in data) || (data.xp is int && data.xp >= 0 && data.xp <= 10000000)) &&
+      (!('submissionsCount' in data) || (data.submissionsCount is int && data.submissionsCount >= 0 && data.submissionsCount <= 100000)) &&
+      (!('debugSolvedIds' in data) || isValidStringList(data.debugSolvedIds, 100, 64)) &&
+      (!('puzzlesSolvedIds' in data) || isValidStringList(data.puzzlesSolvedIds, 80, 64)) &&
+      (!('mockInterviewsTaken' in data) || (data.mockInterviewsTaken is int && data.mockInterviewsTaken >= 0 && data.mockInterviewsTaken <= 5000)) &&
+      (!('battlesPlayed' in data) || (data.battlesPlayed is int && data.battlesPlayed >= 0 && data.battlesPlayed <= 5000)) &&
+      (!('battlesWon' in data) || (data.battlesWon is int && data.battlesWon >= 0 && data.battlesWon <= 5000)) &&
+      (!('bookmarkedIds' in data) || isValidStringList(data.bookmarkedIds, 150, 80)) &&
+      (!('roadmapCompletedIds' in data) || isValidStringList(data.roadmapCompletedIds, 80, 64)) &&
+      (!('dailyGoalTarget' in data) || (data.dailyGoalTarget is int && data.dailyGoalTarget >= 1 && data.dailyGoalTarget <= 50)) &&
       data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
@@ -159,11 +175,80 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'type', 'topic', 'title', 'createdAt']) &&
       data.keys().hasOnly(['uid', 'type', 'topic', 'title', 'scoreLabel', 'createdAt']) &&
       data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
-      data.type in ['visualizer', 'mcq', 'challenge', 'mock-test', 'playground'] &&
+      data.type in ['visualizer', 'mcq', 'challenge', 'mock-test', 'playground', 'debug', 'puzzle', 'interview', 'battle'] &&
       data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 60 &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
       (!('scoreLabel' in data) || (data.scoreLabel is string && data.scoreLabel.size() <= 40)) &&
       data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'xp', 'level', 'problemsSolved', 'streakDays', 'badgesCount', 'battlesWon', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'xp', 'level', 'problemsSolved', 'streakDays', 'badgesCount', 'battlesWon', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+      data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+      data.level is int && data.level >= 1 && data.level <= 200 &&
+      data.problemsSolved is int && data.problemsSolved >= 0 && data.problemsSolved <= 5000 &&
+      data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650 &&
+      data.badgesCount is int && data.badgesCount >= 0 && data.badgesCount <= 50 &&
+      data.battlesWon is int && data.battlesWon >= 0 && data.battlesWon <= 5000 &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidBattleRoom(data, battleId) {
+      return data.keys().hasAll([
+        'roomCode', 'problemId', 'problemTitle',
+        'hostUid', 'hostName', 'hostProgress', 'hostScore', 'hostSubmitted',
+        'guestUid', 'guestName', 'guestProgress', 'guestScore', 'guestSubmitted',
+        'status', 'winnerUid', 'winnerName', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomCode', 'problemId', 'problemTitle',
+        'hostUid', 'hostName', 'hostProgress', 'hostScore', 'hostSubmitted',
+        'guestUid', 'guestName', 'guestProgress', 'guestScore', 'guestSubmitted',
+        'status', 'winnerUid', 'winnerName', 'createdAt', 'updatedAt'
+      ]) &&
+      data.roomCode is string && data.roomCode == battleId && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+      data.problemId is string && data.problemId.size() >= 1 && data.problemId.size() <= 64 &&
+      data.problemTitle is string && data.problemTitle.size() >= 1 && data.problemTitle.size() <= 140 &&
+      data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+      data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
+      data.hostProgress is int && data.hostProgress >= 0 && data.hostProgress <= 100 &&
+      data.hostScore is int && data.hostScore >= 0 && data.hostScore <= 200 &&
+      data.hostSubmitted is bool &&
+      (data.guestUid == null || (data.guestUid is string && data.guestUid.size() >= 1 && data.guestUid.size() <= 128)) &&
+      (data.guestName == null || (data.guestName is string && data.guestName.size() >= 1 && data.guestName.size() <= 80)) &&
+      data.guestProgress is int && data.guestProgress >= 0 && data.guestProgress <= 100 &&
+      data.guestScore is int && data.guestScore >= 0 && data.guestScore <= 200 &&
+      data.guestSubmitted is bool &&
+      data.status in ['waiting', 'active', 'finished'] &&
+      (data.winnerUid == null || (data.winnerUid is string && data.winnerUid.size() >= 1 && data.winnerUid.size() <= 128)) &&
+      (data.winnerName == null || (data.winnerName is string && data.winnerName.size() >= 1 && data.winnerName.size() <= 80)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminContent(data) {
+      return data.keys().hasAll([
+        'contentType', 'title', 'topic', 'difficulty', 'body', 'published', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'contentType', 'title', 'topic', 'difficulty', 'body', 'published', 'authorUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.contentType in ['announcement', 'mcq', 'challenge'] &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+      data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 60 &&
+      data.difficulty in ['Easy', 'Medium', 'Hard'] &&
+      data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+      data.published is bool &&
+      data.authorUid is string && data.authorUid == request.auth.uid && data.authorUid.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
     // ---- Collection Rules ----
@@ -269,7 +354,10 @@ service cloud.firestore {
           'problemsSolved', 'easySolved', 'mediumSolved', 'hardSolved',
           'solvedChallengeIds', 'dailyCompletedDates', 'streakDays', 'lastActiveDate',
           'learningMinutes', 'mcqsAttempted', 'mcqsCorrect', 'mockTestsTaken',
-          'bestMockScore', 'visitedModules', 'stepsExecuted', 'topicStatsJson', 'updatedAt'
+          'bestMockScore', 'visitedModules', 'stepsExecuted', 'topicStatsJson',
+          'xp', 'submissionsCount', 'debugSolvedIds', 'puzzlesSolvedIds',
+          'mockInterviewsTaken', 'battlesPlayed', 'battlesWon',
+          'bookmarkedIds', 'roadmapCompletedIds', 'dailyGoalTarget', 'updatedAt'
         ]);
       allow delete: if false;
 
@@ -287,6 +375,103 @@ service cloud.firestore {
           );
         allow update, delete: if false;
       }
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.xp is int && resource.data.xp >= 0 && resource.data.displayName is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming(), userId);
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'xp', 'level', 'problemsSolved', 'streakDays', 'badgesCount', 'battlesWon', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /battles/{battleId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(battleId) &&
+        (
+          isAdmin() ||
+          existing().hostUid == request.auth.uid ||
+          existing().guestUid == request.auth.uid ||
+          existing().status == 'waiting'
+        );
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(battleId) &&
+        isValidBattleRoom(incoming(), battleId) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().guestUid == null &&
+        incoming().guestName == null &&
+        incoming().winnerUid == null &&
+        incoming().winnerName == null &&
+        incoming().status == 'waiting' &&
+        incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(battleId) &&
+        isValidBattleRoom(incoming(), battleId) &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        (existing().status != 'finished' || isAdmin()) &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'waiting' &&
+            existing().guestUid == null &&
+            request.auth.uid != existing().hostUid &&
+            incoming().guestUid == request.auth.uid &&
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'status', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == existing().hostUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostProgress', 'hostScore', 'hostSubmitted', 'status', 'winnerUid', 'winnerName', 'updatedAt'
+            ]) &&
+            (
+              !('winnerUid' in incoming().diff(existing()).affectedKeys()) ||
+              (existing().winnerUid == null && incoming().winnerUid == request.auth.uid && incoming().status == 'finished')
+            )
+          ) ||
+          (
+            existing().guestUid != null &&
+            request.auth.uid == existing().guestUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestProgress', 'guestScore', 'guestSubmitted', 'status', 'winnerUid', 'winnerName', 'updatedAt'
+            ]) &&
+            (
+              !('winnerUid' in incoming().diff(existing()).affectedKeys()) ||
+              (existing().winnerUid == null && incoming().winnerUid == request.auth.uid && incoming().status == 'finished')
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(battleId);
+    }
+
+    match /adminContent/{contentId} {
+      allow get: if isValidId(contentId) && (isAdmin() || (isSignedIn() && existing().published == true));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.published == true);
+      allow create: if isAdmin() &&
+        isValidId(contentId) &&
+        isValidAdminContent(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(contentId) &&
+        isValidAdminContent(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(contentId);
     }
   }
 }

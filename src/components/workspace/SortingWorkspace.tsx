@@ -27,6 +27,10 @@ const ALGO_OPTIONS: { id: SortingAlgorithm; label: string; codeKey: string }[] =
   { id: 'selection', label: 'Selection Sort', codeKey: 'sort-selection' },
   { id: 'insertion', label: 'Insertion Sort', codeKey: 'sort-insertion' },
   { id: 'merge', label: 'Merge Sort', codeKey: 'sort-merge' },
+  { id: 'quick', label: 'Quick Sort', codeKey: 'sort-quick' },
+  { id: 'heap', label: 'Heap Sort', codeKey: 'sort-heap' },
+  { id: 'counting', label: 'Counting Sort', codeKey: 'sort-counting' },
+  { id: 'radix', label: 'Radix Sort', codeKey: 'sort-radix' },
 ];
 
 function makeIdleStep(items: { id: string; value: number }[], algoLabel: string): AlgorithmStep<SortingStepState> {
@@ -154,7 +158,7 @@ export const SortingWorkspace: React.FC<WorkspaceSharedProps> = ({
               onChange={(e) => setCustomInput(e.target.value)}
               aria-label="Custom sorting array"
               placeholder="e.g. 42, 18, 75, 29"
-              className="flex-1 min-w-[180px] px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              className="w-full sm:w-auto flex-1 min-w-0 sm:min-w-[180px] px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             />
             <button
               type="button"

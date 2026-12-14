@@ -169,7 +169,7 @@ export const HeapWorkspace: React.FC<WorkspaceSharedProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-            <div className="flex flex-1 min-w-[220px] items-center gap-2">
+            <div className="flex flex-wrap flex-1 w-full sm:w-auto min-w-0 items-center gap-2">
               <input
                 type="text"
                 value={arrayInput}

@@ -18,6 +18,9 @@ import {
   Sparkles,
   Trophy,
   XCircle,
+  Bookmark,
+  Layers,
+  GraduationCap,
 } from 'lucide-react';
 import type { CodeLanguage, DSAModuleId, PlacementTopicId } from '../../dsa/types';
 import { getMcqsByTopic, getMockTestQuestions, type McqQuestion } from '../../data/mcqBank';
@@ -29,6 +32,7 @@ import {
   getDailyChallenge,
   type CodingChallenge,
 } from '../../data/placementData';
+import { CS_FUNDAMENTALS, type CsSubjectId } from '../../data/csFundamentalsBank';
 import { runJavaSubset } from '../../playground/javaRunner';
 import { useProgress } from '../../contexts/ProgressContext';
 
@@ -38,7 +42,7 @@ interface PlacementPrepViewProps {
   onInspect?: (action: string, details: string) => void;
 }
 
-type PrepTab = 'mcqs' | 'challenges' | 'mock-test' | 'companies' | 'notes';
+type PrepTab = 'mcqs' | 'challenges' | 'mock-test' | 'companies' | 'notes' | 'cs-core' | 'bookmarks';
 
 interface TestRunOutcome {
   label: string;
@@ -55,8 +59,18 @@ export const PlacementPrepView: React.FC<PlacementPrepViewProps> = ({
   onNavigateModule,
   onInspect,
 }) => {
-  const { progress, recordMcqAttempt, recordChallengeSolved, recordMockTestCompleted } = useProgress();
+  const {
+    progress,
+    recordMcqAttempt,
+    recordChallengeSolved,
+    recordMockTestCompleted,
+    toggleBookmark,
+  } = useProgress();
   const [activeTab, setActiveTab] = useState<PrepTab>('mcqs');
+  const [selectedCsSubject, setSelectedCsSubject] = useState<CsSubjectId>('java');
+  const [csAnswers, setCsAnswers] = useState<Record<string, number>>({});
+  const [revIdx, setRevIdx] = useState(0);
+  const [revReveal, setRevReveal] = useState(false);
 
   /* ---------- 100-MCQ Bank State ---------- */
   const [selectedMcqTopic, setSelectedMcqTopic] = useState<PlacementTopicId>('arrays');
@@ -267,6 +281,56 @@ export const PlacementPrepView: React.FC<PlacementPrepViewProps> = ({
   const activeNote = TOPIC_NOTES[selectedNoteTopic];
   const activeNoteMeta =
     PLACEMENT_TOPICS.find((t) => t.id === selectedNoteTopic) ?? PLACEMENT_TOPICS[0];
+  const activeCsSubject =
+    CS_FUNDAMENTALS.find((s) => s.id === selectedCsSubject) ?? CS_FUNDAMENTALS[0];
+
+  const revisionCards = useMemo(() => {
+    const cards: { id: string; category: string; title: string; answer: string }[] = [];
+    for (const c of CODING_CHALLENGES) {
+      if (progress.bookmarkedIds.includes(`challenge:${c.id}`)) {
+        cards.push({
+          id: `challenge:${c.id}`,
+          category: `Bookmarked Challenge · ${c.difficulty}`,
+          title: c.title,
+          answer: `${c.solutionExplanation} (${c.timeComplexity} Time, ${c.spaceComplexity} Space)`,
+        });
+      }
+    }
+    for (const topic of PLACEMENT_TOPICS) {
+      if (progress.bookmarkedIds.includes(`note:${topic.id}`)) {
+        const note = TOPIC_NOTES[topic.id];
+        cards.push({
+          id: `note:${topic.id}`,
+          category: 'Bookmarked DSA Note',
+          title: topic.title,
+          answer: `${note.summary} Key pattern: ${note.keyPatterns[0] ?? ''}`,
+        });
+      }
+    }
+    for (const subj of CS_FUNDAMENTALS) {
+      if (progress.bookmarkedIds.includes(`cs:${subj.id}`)) {
+        cards.push({
+          id: `cs:${subj.id}`,
+          category: 'Bookmarked CS Subject',
+          title: subj.title,
+          answer: subj.keyPoints.join(' '),
+        });
+      }
+    }
+    if (cards.length === 0) {
+      for (const subj of CS_FUNDAMENTALS.slice(0, 4)) {
+        for (const qa of subj.rapidFireQa) {
+          cards.push({
+            id: `rf-${subj.id}-${qa.q}`,
+            category: `Rapid Fire · ${subj.title}`,
+            title: qa.q,
+            answer: qa.a,
+          });
+        }
+      }
+    }
+    return cards;
+  }, [progress.bookmarkedIds]);
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -323,6 +387,8 @@ export const PlacementPrepView: React.FC<PlacementPrepViewProps> = ({
           { id: 'mock-test' as PrepTab, label: 'Timed Mock Test', icon: Clock },
           { id: 'companies' as PrepTab, label: 'Company Prep', icon: Briefcase },
           { id: 'notes' as PrepTab, label: 'Topic Notes', icon: BookOpen },
+          { id: 'cs-core' as PrepTab, label: 'CS Fundamentals', icon: GraduationCap },
+          { id: 'bookmarks' as PrepTab, label: `Bookmarks & Revision (${progress.bookmarkedIds.length})`, icon: Layers },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -331,7 +397,7 @@ export const PlacementPrepView: React.FC<PlacementPrepViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-700 dark:text-cyan-300'
                   : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#080e1f] text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -620,14 +686,32 @@ export const PlacementPrepView: React.FC<PlacementPrepViewProps> = ({
                     {activeChallenge.title}
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowSolution((s) => !s)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-purple-500/40 bg-purple-500/10 text-purple-600 dark:text-purple-300 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{showSolution ? 'Hide Explanation' : 'Solution & Complexity'}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleBookmark(`challenge:${activeChallenge.id}`)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                      progress.bookmarkedIds.includes(`challenge:${activeChallenge.id}`)
+                        ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Bookmark className="w-3.5 h-3.5" />
+                    <span>
+                      {progress.bookmarkedIds.includes(`challenge:${activeChallenge.id}`)
+                        ? 'Bookmarked'
+                        : 'Bookmark'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSolution((s) => !s)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-purple-500/40 bg-purple-500/10 text-purple-600 dark:text-purple-300 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{showSolution ? 'Hide Explanation' : 'Solution & Complexity'}</span>
+                  </button>
+                </div>
               </div>
 
               <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
@@ -1113,14 +1197,28 @@ export const PlacementPrepView: React.FC<PlacementPrepViewProps> = ({
                   {activeNoteMeta.tagline}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigateModule(activeNoteMeta.moduleId)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
-              >
-                <Flame className="w-3.5 h-3.5" />
-                <span>Open 3D Visualizer</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleBookmark(`note:${activeNoteMeta.id}`)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    progress.bookmarkedIds.includes(`note:${activeNoteMeta.id}`)
+                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  <span>{progress.bookmarkedIds.includes(`note:${activeNoteMeta.id}`) ? 'Saved' : 'Save Note'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateModule(activeNoteMeta.moduleId)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  <span>Open 3D Visualizer</span>
+                </button>
+              </div>
             </div>
 
             <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
@@ -1174,6 +1272,226 @@ export const PlacementPrepView: React.FC<PlacementPrepViewProps> = ({
                 ))}
               </ul>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 6: CS FUNDAMENTALS ==================== */}
+      {activeTab === 'cs-core' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 space-y-1.5">
+            {CS_FUNDAMENTALS.map((subj) => (
+              <button
+                key={subj.id}
+                type="button"
+                onClick={() => setSelectedCsSubject(subj.id)}
+                className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                  selectedCsSubject === subj.id
+                    ? 'bg-cyan-500/12 border-cyan-500/50 text-slate-900 dark:text-white'
+                    : 'bg-white dark:bg-[#080e1f] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className="text-xs font-bold">{subj.title}</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {subj.tagline}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <div className="lg:col-span-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#080e1f] p-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white">
+                  {activeCsSubject.title}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{activeCsSubject.tagline}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleBookmark(`cs:${activeCsSubject.id}`)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  progress.bookmarkedIds.includes(`cs:${activeCsSubject.id}`)
+                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                <span>{progress.bookmarkedIds.includes(`cs:${activeCsSubject.id}`) ? 'Saved' : 'Bookmark'}</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-cyan-600 dark:text-cyan-400">Core Revision Notes</h3>
+              <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                {activeCsSubject.keyPoints.map((pt, i) => (
+                  <li key={i} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                    {pt}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-purple-600 dark:text-purple-400">Rapid-Fire Interview Q&A</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {activeCsSubject.rapidFireQa.map((qa, i) => (
+                  <div key={i} className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-xs space-y-1">
+                    <p className="font-semibold text-slate-900 dark:text-white">{qa.q}</p>
+                    <p className="text-slate-600 dark:text-slate-300">{qa.a}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Subject Practice MCQs</h3>
+              {activeCsSubject.mcqs.map((q, idx) => {
+                const chosen = csAnswers[q.id];
+                const answered = chosen !== undefined;
+                return (
+                  <div key={q.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+                    <p className="font-semibold text-slate-900 dark:text-white">
+                      Q{idx + 1}. {q.question}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {q.options.map((opt, oIdx) => {
+                        const isCorrect = oIdx === q.correctIndex;
+                        const isPicked = chosen === oIdx;
+                        return (
+                          <button
+                            key={oIdx}
+                            type="button"
+                            disabled={answered}
+                            onClick={() => setCsAnswers((prev) => ({ ...prev, [q.id]: oIdx }))}
+                            className={`text-left p-2.5 rounded-lg border cursor-pointer disabled:cursor-default ${
+                              answered
+                                ? isCorrect
+                                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : isPicked
+                                    ? 'border-rose-500/60 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                    : 'border-slate-200 dark:border-slate-800 opacity-60'
+                                : 'border-slate-200 dark:border-slate-800 hover:border-cyan-500/40'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {answered && (
+                      <p className="text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/70 p-2 rounded-lg">
+                        {q.explanation}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 7: BOOKMARKS & REVISION MODE ==================== */}
+      {activeTab === 'bookmarks' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#080e1f] p-5 space-y-3">
+            <h2 className="font-display font-bold text-base text-slate-900 dark:text-white">
+              Saved Bookmarks ({progress.bookmarkedIds.length})
+            </h2>
+            {progress.bookmarkedIds.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Click Bookmark on any Coding Challenge, DSA Note, or CS Fundamentals topic to build your personal revision deck.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[420px] overflow-y-auto">
+                {progress.bookmarkedIds.map((bid) => {
+                  const [kind, id] = bid.split(':');
+                  const title =
+                    kind === 'challenge'
+                      ? CODING_CHALLENGES.find((c) => c.id === id)?.title || id
+                      : kind === 'note'
+                        ? PLACEMENT_TOPICS.find((t) => t.id === id)?.title || id
+                        : CS_FUNDAMENTALS.find((s) => s.id === id)?.title || id;
+                  return (
+                    <div
+                      key={bid}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-mono uppercase text-cyan-500">{kind}</span>
+                        <p className="font-semibold text-slate-900 dark:text-white truncate">{title}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleBookmark(bid)}
+                        className="px-2.5 py-1 rounded-lg border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Interactive Flashcard Revision Mode */}
+          <div className="lg:col-span-7 rounded-2xl border border-cyan-500/25 bg-white dark:bg-[#080e1f] p-6 flex flex-col justify-between gap-4 min-h-[320px]">
+            {revisionCards[revIdx % Math.max(1, revisionCards.length)] && (() => {
+              const safeIdx = revIdx % revisionCards.length;
+              const card = revisionCards[safeIdx];
+              return (
+                <>
+                  <div className="flex items-center justify-between text-xs font-mono text-slate-500">
+                    <span>{card.category}</span>
+                    <span>
+                      Card {safeIdx + 1} / {revisionCards.length}
+                    </span>
+                  </div>
+
+                  <div className="py-6 text-center space-y-4">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">{card.title}</h3>
+                    {revReveal ? (
+                      <div className="p-4 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs sm:text-sm text-slate-800 dark:text-slate-100 leading-relaxed text-left">
+                        {card.answer}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setRevReveal(true)}
+                        className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
+                      >
+                        Reveal Answer / Summary
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRevIdx((i) => (i - 1 + revisionCards.length) % revisionCards.length);
+                        setRevReveal(false);
+                      }}
+                      className="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer"
+                    >
+                      Previous Card
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRevIdx((i) => (i + 1) % revisionCards.length);
+                        setRevReveal(false);
+                      }}
+                      className="px-4 py-2 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white cursor-pointer"
+                    >
+                      Next Card
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

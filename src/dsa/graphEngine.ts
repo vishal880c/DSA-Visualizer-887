@@ -599,6 +599,197 @@ export function buildGraphSteps(
     return steps;
   }
 
+  if (algorithm === 'bellman-ford') {
+    const dist: Record<string, number> = {};
+    const prevNode: Record<string, string | null> = {};
+    const prevEdge: Record<string, string | null> = {};
+    for (const n of nodes) {
+      dist[n.id] = n.id === safeStart ? 0 : Infinity;
+      prevNode[n.id] = null;
+      prevEdge[n.id] = null;
+    }
+
+    const relaxedEdges: { u: string; v: string; w: number; id: string }[] = [];
+    for (const e of edges) {
+      relaxedEdges.push({ u: e.from, v: e.to, w: e.weight, id: e.id });
+      if (!directed) relaxedEdges.push({ u: e.to, v: e.from, w: e.weight, id: e.id });
+    }
+
+    const fmtDist = () => {
+      const out: Record<string, number | string> = {};
+      for (const n of nodes) out[n.id] = Number.isFinite(dist[n.id]) ? dist[n.id] : '∞';
+      return out;
+    };
+
+    pushStep(
+      `Initialize Bellman-Ford distances from ${safeStart}: dist[${safeStart}] = 0, others = ∞.`,
+      { activeNodeId: safeStart, distances: fmtDist() },
+      2,
+      2,
+      'active',
+      { source: safeStart, passes: nodes.length - 1 },
+    );
+
+    for (let pass = 1; pass <= nodes.length - 1; pass++) {
+      let updatedAny = false;
+      for (const re of relaxedEdges) {
+        if (!Number.isFinite(dist[re.u])) continue;
+        const cand = dist[re.u] + re.w;
+        if (cand < dist[re.v]) {
+          dist[re.v] = cand;
+          prevNode[re.v] = re.u;
+          prevEdge[re.v] = re.id;
+          updatedAny = true;
+          pushStep(
+            `Pass ${pass}: Relax (${re.u}→${re.v}, w=${re.w}) ⇒ dist[${re.v}] = ${cand}.`,
+            {
+              activeNodeId: re.v,
+              activeEdgeId: re.id,
+              visitedNodeIds: nodes.filter((n) => Number.isFinite(dist[n.id])).map((n) => n.id),
+              distances: fmtDist(),
+            },
+            6,
+            5,
+            'insert',
+            { pass, edge: `${re.u}→${re.v}`, newDist: cand },
+          );
+        }
+      }
+      if (!updatedAny) {
+        pushStep(
+          `Pass ${pass}: No edges relaxed — shortest distances converged early!`,
+          {
+            visitedNodeIds: nodes.filter((n) => Number.isFinite(dist[n.id])).map((n) => n.id),
+            distances: fmtDist(),
+          },
+          4,
+          4,
+          'compare',
+          { pass, status: 'Converged' },
+        );
+        break;
+      }
+    }
+
+    let negativeCycle = false;
+    for (const re of relaxedEdges) {
+      if (Number.isFinite(dist[re.u]) && dist[re.u] + re.w < dist[re.v]) {
+        negativeCycle = true;
+        break;
+      }
+    }
+
+    const pathEdges: string[] = [];
+    const pathNodes: string[] = [];
+    if (!negativeCycle && Number.isFinite(dist[safeTarget])) {
+      let cur: string | null = safeTarget;
+      while (cur) {
+        pathNodes.unshift(cur);
+        const pe: string | null = prevEdge[cur];
+        if (pe) pathEdges.push(pe);
+        cur = prevNode[cur];
+      }
+    }
+
+    pushStep(
+      negativeCycle
+        ? 'Negative-weight cycle detected! Shortest paths undefined.'
+        : Number.isFinite(dist[safeTarget])
+          ? `Bellman-Ford complete! Shortest path ${safeStart} → ${safeTarget}: [${pathNodes.join(' → ')}] (cost ${dist[safeTarget]}).`
+          : `Bellman-Ford complete! Vertex ${safeTarget} is unreachable.`,
+      {
+        visitedNodeIds: nodes.filter((n) => Number.isFinite(dist[n.id])).map((n) => n.id),
+        mstOrPathEdgeIds: pathEdges,
+        order: pathNodes,
+        distances: fmtDist(),
+        negativeCycle,
+        totalWeight: Number.isFinite(dist[safeTarget]) ? dist[safeTarget] : null,
+      },
+      9,
+      8,
+      negativeCycle ? 'delete' : 'found',
+      { path: pathNodes.join('→') || 'N/A', cost: Number.isFinite(dist[safeTarget]) ? dist[safeTarget] : '∞' },
+    );
+    return steps;
+  }
+
+  if (algorithm === 'floyd-warshall') {
+    const V = nodes.length;
+    const idxMap: Record<string, number> = {};
+    nodes.forEach((n, i) => {
+      idxMap[n.id] = i;
+    });
+    const mat: (number | string)[][] = Array.from({ length: V }, (_, i) =>
+      Array.from({ length: V }, (_, j) => (i === j ? 0 : '∞')),
+    );
+    const numMat: number[][] = Array.from({ length: V }, (_, i) =>
+      Array.from({ length: V }, (_, j) => (i === j ? 0 : Infinity)),
+    );
+    for (const e of edges) {
+      const u = idxMap[e.from];
+      const v = idxMap[e.to];
+      numMat[u][v] = Math.min(numMat[u][v], e.weight);
+      mat[u][v] = numMat[u][v];
+      if (!directed) {
+        numMat[v][u] = Math.min(numMat[v][u], e.weight);
+        mat[v][u] = numMat[v][u];
+      }
+    }
+
+    const cloneMat = () => mat.map((r) => [...r]);
+
+    pushStep(
+      `Initialize ${V}×${V} All-Pairs distance matrix from direct edges.`,
+      { matrix: cloneMat(), activeNodeId: nodes[0]?.id ?? null },
+      2,
+      2,
+      'active',
+      { vertices: V, phase: 'Init' },
+    );
+
+    for (let k = 0; k < V; k++) {
+      const kLabel = nodes[k].id;
+      let improved = 0;
+      for (let i = 0; i < V; i++) {
+        for (let j = 0; j < V; j++) {
+          if (Number.isFinite(numMat[i][k]) && Number.isFinite(numMat[k][j])) {
+            const viaK = numMat[i][k] + numMat[k][j];
+            if (viaK < numMat[i][j]) {
+              numMat[i][j] = viaK;
+              mat[i][j] = viaK;
+              improved += 1;
+            }
+          }
+        }
+      }
+      pushStep(
+        `Intermediate vertex k = ${kLabel}: relaxed ${improved} pair(s) via ${kLabel}.`,
+        {
+          activeNodeId: kLabel,
+          visitedNodeIds: nodes.slice(0, k + 1).map((n) => n.id),
+          matrix: cloneMat(),
+        },
+        6,
+        5,
+        improved > 0 ? 'insert' : 'compare',
+        { k: kLabel, relaxedPairs: improved },
+      );
+    }
+
+    pushStep(
+      `Floyd-Warshall complete! All-pairs shortest path matrix computed for ${V} vertices.`,
+      {
+        visitedNodeIds: nodes.map((n) => n.id),
+        matrix: cloneMat(),
+      },
+      9,
+      6,
+      'found',
+      { matrixSize: `${V}x${V}`, status: 'Complete' },
+    );
+    return steps;
+  }
+
   // Kruskal's MST with Disjoint Set Union (Union-Find)
   const sortedEdges = [...edges].sort((a, b) => a.weight - b.weight);
   const parent: Record<string, string> = {};

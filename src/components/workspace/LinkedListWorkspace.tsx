@@ -9,7 +9,13 @@ import {
   createLinkedList,
 } from '../../dsa/linkedListEngine';
 import { CODE_CATALOG } from '../../dsa/codeCatalog';
-import type { AlgorithmStep, CodeLanguage, LinkedListNodeData, LinkedListStepState } from '../../dsa/types';
+import type {
+  AlgorithmStep,
+  CodeLanguage,
+  LinkedListMode,
+  LinkedListNodeData,
+  LinkedListStepState,
+} from '../../dsa/types';
 import { useStepPlayback } from '../../hooks/useStepPlayback';
 import { useProgress } from '../../contexts/ProgressContext';
 import { VisualizerCanvas } from '../three/VisualizerCanvas';
@@ -28,14 +34,19 @@ interface WorkspaceSharedProps {
   onInspect?: (action: string, details: string) => void;
 }
 
-function makeIdleStep(nodes: LinkedListNodeData[]): AlgorithmStep<LinkedListStepState> {
+function makeIdleStep(
+  nodes: LinkedListNodeData[],
+  mode: LinkedListMode = 'singly',
+): AlgorithmStep<LinkedListStepState> {
+  const modeLabel = mode === 'doubly' ? 'Doubly' : mode === 'circular' ? 'Circular' : 'Singly';
   return {
     id: 0,
     description:
       nodes.length > 0
-        ? `Singly Linked List ready (${nodes.length} nodes). HEAD=${nodes[0].value}, TAIL=${nodes[nodes.length - 1].value}.`
-        : 'Linked List is empty (HEAD -> null). Insert a node to begin.',
+        ? `${modeLabel} Linked List ready (${nodes.length} nodes). HEAD=${nodes[0].value}, TAIL=${nodes[nodes.length - 1].value}.`
+        : `${modeLabel} Linked List is empty. Insert a node to begin.`,
     state: {
+      mode,
       nodes,
       headId: nodes[0]?.id ?? null,
       tailId: nodes[nodes.length - 1]?.id ?? null,
@@ -48,7 +59,14 @@ function makeIdleStep(nodes: LinkedListNodeData[]): AlgorithmStep<LinkedListStep
     },
     activeLineJava: 1,
     activeLinePython: 1,
-    stateSummary: nodes.length > 0 ? `${nodes.map((n) => n.value).join(' -> ')} -> null` : 'HEAD -> null',
+    stateSummary:
+      nodes.length > 0
+        ? mode === 'doubly'
+          ? `null <- ${nodes.map((n) => n.value).join(' <-> ')} -> null`
+          : mode === 'circular'
+            ? `${nodes.map((n) => n.value).join(' -> ')} -> HEAD`
+            : `${nodes.map((n) => n.value).join(' -> ')} -> null`
+        : 'HEAD -> null',
     tone: 'idle',
   };
 }
@@ -64,22 +82,36 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
   onInspect,
 }) => {
   const { recordVisualizationOp } = useProgress();
-  const initialNodes = React.useMemo(() => createLinkedList([15, 32, 48, 64]), []);
+  const [listMode, setListMode] = useState<LinkedListMode>('singly');
+  const initialNodes = React.useMemo(() => createLinkedList([15, 32, 48, 64], 'singly'), []);
   const [valueInput, setValueInput] = useState('24');
   const [posInput, setPosInput] = useState('2');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [opKey, setOpKey] = useState<
-    'll-insert-head' | 'll-insert-tail' | 'll-insert-pos' | 'll-delete' | 'll-search'
+    | 'll-insert-head'
+    | 'll-insert-tail'
+    | 'll-insert-pos'
+    | 'll-delete'
+    | 'll-search'
+    | 'll-doubly-insert'
+    | 'll-circular-insert'
   >('ll-insert-head');
 
   const playback = useStepPlayback<LinkedListStepState>(
-    [makeIdleStep(initialNodes)],
+    [makeIdleStep(initialNodes, 'singly')],
     defaultSpeed,
     autoPlay,
     onStepAdvance,
   );
 
   const latestNodes = playback.steps[playback.steps.length - 1]?.state.nodes ?? [];
+
+  function handleModeSwitch(mode: LinkedListMode) {
+    setListMode(mode);
+    setErrorMsg(null);
+    setOpKey(mode === 'doubly' ? 'll-doubly-insert' : mode === 'circular' ? 'll-circular-insert' : 'll-insert-head');
+    playback.loadSteps([makeIdleStep(createLinkedList([15, 32, 48, 64], mode), mode)], false);
+  }
 
   function parseVal(): number | null {
     const v = Number(valueInput.trim());
@@ -98,10 +130,10 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
     const val = parseVal();
     if (val === null) return;
     setErrorMsg(null);
-    setOpKey('ll-insert-head');
-    playback.loadSteps(buildLLInsertHeadSteps(latestNodes, val));
-    onInspect?.('Insert Head', `Inserted ${val} at head`);
-    recordVisualizationOp('linked-list', `Linked List Insert Head (${val})`);
+    setOpKey(listMode === 'doubly' ? 'll-doubly-insert' : listMode === 'circular' ? 'll-circular-insert' : 'll-insert-head');
+    playback.loadSteps(buildLLInsertHeadSteps(latestNodes, val, listMode));
+    onInspect?.('Insert Head', `Inserted ${val} at head (${listMode})`);
+    recordVisualizationOp('linked-list', `${listMode} Linked List Insert Head (${val})`);
   }
 
   function handleInsertTail() {
@@ -112,10 +144,10 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
     const val = parseVal();
     if (val === null) return;
     setErrorMsg(null);
-    setOpKey('ll-insert-tail');
-    playback.loadSteps(buildLLInsertTailSteps(latestNodes, val));
-    onInspect?.('Insert Tail', `Inserted ${val} at tail`);
-    recordVisualizationOp('linked-list', `Linked List Insert Tail (${val})`);
+    setOpKey(listMode === 'doubly' ? 'll-doubly-insert' : listMode === 'circular' ? 'll-circular-insert' : 'll-insert-tail');
+    playback.loadSteps(buildLLInsertTailSteps(latestNodes, val, listMode));
+    onInspect?.('Insert Tail', `Inserted ${val} at tail (${listMode})`);
+    recordVisualizationOp('linked-list', `${listMode} Linked List Insert Tail (${val})`);
   }
 
   function handleInsertPos() {
@@ -132,9 +164,9 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
     }
     setErrorMsg(null);
     setOpKey('ll-insert-pos');
-    playback.loadSteps(buildLLInsertAtSteps(latestNodes, pos, val));
-    onInspect?.('Insert Position', `Inserted ${val} at position ${pos}`);
-    recordVisualizationOp('linked-list', `Linked List Insert ${val} at pos ${pos}`);
+    playback.loadSteps(buildLLInsertAtSteps(latestNodes, pos, val, listMode));
+    onInspect?.('Insert Position', `Inserted ${val} at position ${pos} (${listMode})`);
+    recordVisualizationOp('linked-list', `${listMode} Linked List Insert ${val} at pos ${pos}`);
   }
 
   function handleDelete() {
@@ -142,9 +174,9 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
     if (val === null) return;
     setErrorMsg(null);
     setOpKey('ll-delete');
-    playback.loadSteps(buildLLDeleteSteps(latestNodes, val));
-    onInspect?.('Delete Node', `Deleted node with value ${val}`);
-    recordVisualizationOp('linked-list', `Linked List Delete (${val})`);
+    playback.loadSteps(buildLLDeleteSteps(latestNodes, val, listMode));
+    onInspect?.('Delete Node', `Deleted node with value ${val} (${listMode})`);
+    recordVisualizationOp('linked-list', `${listMode} Linked List Delete (${val})`);
   }
 
   function handleSearch() {
@@ -152,14 +184,14 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
     if (val === null) return;
     setErrorMsg(null);
     setOpKey('ll-search');
-    playback.loadSteps(buildLLSearchSteps(latestNodes, val));
-    onInspect?.('Search Node', `Searched linked list for ${val}`);
-    recordVisualizationOp('linked-list', `Linked List Search (${val})`);
+    playback.loadSteps(buildLLSearchSteps(latestNodes, val, listMode));
+    onInspect?.('Search Node', `Searched linked list for ${val} (${listMode})`);
+    recordVisualizationOp('linked-list', `${listMode} Linked List Search (${val})`);
   }
 
   function handleResetList() {
     setErrorMsg(null);
-    playback.loadSteps([makeIdleStep(createLinkedList([15, 32, 48, 64]))], false);
+    playback.loadSteps([makeIdleStep(createLinkedList([15, 32, 48, 64], listMode), listMode)], false);
   }
 
   const snippet = CODE_CATALOG[opKey];
@@ -171,6 +203,22 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
         <div className="p-3 rounded-xl border border-slate-200 dark:border-cyan-500/20 bg-white/95 dark:bg-[#080e1f]/95 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-900">
+                {(['singly', 'doubly', 'circular'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => handleModeSwitch(m)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                      listMode === m
+                        ? 'bg-cyan-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-cyan-400'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-slate-500 dark:text-slate-400">Val</span>
                 <input
@@ -277,7 +325,7 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
       </div>
 
       <InspectorPanel
-        moduleName="Linked List"
+        moduleName={`${listMode === 'doubly' ? 'Doubly' : listMode === 'circular' ? 'Circular' : 'Singly'} Linked List`}
         operationName={snippet.title}
         snippet={snippet}
         language={language}
@@ -287,6 +335,7 @@ export const LinkedListWorkspace: React.FC<WorkspaceSharedProps> = ({
         stepDescription={curr.description}
         stateSummary={curr.stateSummary}
         variables={curr.variables ?? {
+          mode: listMode,
           nodes: curr.state.nodes.length,
           activeNode: curr.state.activeNodeId ?? 'null',
           visitedCount: curr.state.visitedIds.length,

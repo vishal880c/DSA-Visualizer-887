@@ -105,7 +105,7 @@ const SortBar: React.FC<SortBarProps> = ({ value, index, targetX, height, tone }
 };
 
 export const SortingScene3D: React.FC<{ state: SortingStepState }> = ({ state }) => {
-  const { items, comparing, swapping, sorted, writingIndex } = state;
+  const { items, comparing, swapping, sorted, writingIndex, pivotIndex } = state;
   const spacing = 1.18;
   const offset = ((items.length - 1) * spacing) / 2;
 
@@ -122,6 +122,7 @@ export const SortingScene3D: React.FC<{ state: SortingStepState }> = ({ state })
         let tone: NodeVisualTone = 'default';
         if (swapping.includes(idx)) tone = 'swap';
         else if (writingIndex === idx) tone = 'insert';
+        else if (pivotIndex === idx) tone = 'active';
         else if (comparing.includes(idx)) tone = 'compare';
         else if (sorted.includes(idx)) tone = 'sorted';
 

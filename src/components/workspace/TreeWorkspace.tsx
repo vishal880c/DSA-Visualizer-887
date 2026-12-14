@@ -39,11 +39,12 @@ function makeIdleStep(
   mode: TreeMode,
 ): AlgorithmStep<TreeStepState> {
   const count = Object.keys(nodes).length;
+  const modeName = mode === 'avl' ? 'AVL Self-Balancing Tree' : mode === 'bst' ? 'Binary Search Tree' : 'Binary Tree';
   return {
     id: 0,
     description:
       count > 0
-        ? `${mode === 'bst' ? 'Binary Search Tree' : 'Binary Tree'} ready (${count} nodes). Insert, Search, Delete, or run a Traversal.`
+        ? `${modeName} ready (${count} nodes). Insert, Search, Delete, or run a Traversal.`
         : 'Tree is empty. Insert a root node to start.',
     state: {
       mode,
@@ -60,7 +61,7 @@ function makeIdleStep(
     activeLinePython: 1,
     stateSummary:
       rootId && nodes[rootId]
-        ? `${mode === 'bst' ? 'BST' : 'Binary Tree'} · ${count} nodes · root=${nodes[rootId].value}`
+        ? `${mode === 'avl' ? 'AVL' : mode === 'bst' ? 'BST' : 'Binary Tree'} · ${count} nodes · root=${nodes[rootId].value}`
         : 'Empty tree',
     tone: 'idle',
   };
@@ -83,7 +84,7 @@ export const TreeWorkspace: React.FC<WorkspaceSharedProps> = ({
   const [valueInput, setValueInput] = useState('45');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [opKey, setOpKey] = useState<
-    'tree-insert' | 'tree-search' | 'tree-delete' | 'tree-inorder' | 'tree-preorder' | 'tree-postorder'
+    'tree-insert' | 'tree-avl-insert' | 'tree-search' | 'tree-delete' | 'tree-inorder' | 'tree-preorder' | 'tree-postorder'
   >('tree-insert');
 
   const playback = useStepPlayback<TreeStepState>(
@@ -100,6 +101,7 @@ export const TreeWorkspace: React.FC<WorkspaceSharedProps> = ({
   function switchMode(nextMode: TreeMode) {
     setTreeMode(nextMode);
     setErrorMsg(null);
+    setOpKey(nextMode === 'avl' ? 'tree-avl-insert' : 'tree-insert');
     const fresh = createInitialTree(defaultValues, nextMode);
     playback.loadSteps([makeIdleStep(fresh.nodes, fresh.rootId, nextMode)], false);
   }
@@ -121,7 +123,7 @@ export const TreeWorkspace: React.FC<WorkspaceSharedProps> = ({
     const val = parseVal();
     if (val === null) return;
     setErrorMsg(null);
-    setOpKey('tree-insert');
+    setOpKey(treeMode === 'avl' ? 'tree-avl-insert' : 'tree-insert');
     playback.loadSteps(buildTreeInsertSteps(latestNodes, latestRootId, val, treeMode));
     onInspect?.('Insert Node', `Inserted ${val} into ${treeMode.toUpperCase()}`);
     recordVisualizationOp('trees', `${treeMode.toUpperCase()} Insert ${val}`);
@@ -181,6 +183,17 @@ export const TreeWorkspace: React.FC<WorkspaceSharedProps> = ({
                 }`}
               >
                 Binary Search Tree
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('avl')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  treeMode === 'avl'
+                    ? 'bg-purple-600 text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                AVL Tree
               </button>
               <button
                 type="button"
@@ -305,8 +318,8 @@ export const TreeWorkspace: React.FC<WorkspaceSharedProps> = ({
       </div>
 
       <InspectorPanel
-        moduleName={treeMode === 'bst' ? 'Binary Search Tree' : 'Binary Tree'}
-        operationName={snippet.title}
+        moduleName={treeMode === 'avl' ? 'AVL Self-Balancing Tree' : treeMode === 'bst' ? 'Binary Search Tree' : 'Binary Tree'}
+        operationName={curr.state.rotationLabel ? `${snippet.title} (${curr.state.rotationLabel})` : snippet.title}
         snippet={snippet}
         language={language}
         onLanguageChange={onLanguageChange}
